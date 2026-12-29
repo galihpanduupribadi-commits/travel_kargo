@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS public.admin_users (
 );
 
 ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+GRANT ALL ON public.admin_users TO service_role;
 DROP POLICY IF EXISTS "admin_users_select_self" ON public.admin_users;
 CREATE POLICY "admin_users_select_self"
   ON public.admin_users FOR SELECT TO authenticated
