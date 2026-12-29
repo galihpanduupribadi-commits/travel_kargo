@@ -57,12 +57,17 @@ function authHeaders(token, extra = {}) {
 }
 
 function adminHeaders(extra = {}) {
-  return {
+  const headers = {
     apikey: SERVICE_ROLE_KEY,
-    Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
     'Content-Type': 'application/json',
     ...extra,
   };
+  // Legacy service_role JWT (eyJ...) butuh Authorization: Bearer;
+  // format baru sb_secret_... cukup lewat header apikey agar tidak ditolak parser JWT PostgREST.
+  if (!SERVICE_ROLE_KEY.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${SERVICE_ROLE_KEY}`;
+  }
+  return headers;
 }
 
 async function createConfirmedUser(email, password, fullName, role) {
@@ -159,7 +164,7 @@ async function run() {
       headers: adminHeaders({ Prefer: 'return=minimal' }),
       body: JSON.stringify({ user_id: admin.id, email: admin.email }),
     });
-    logResult(3, 'Buat & login 4 akun (Cust A, Cust B, Driver, Admin)', regAdmin.ok, `4 sesi JWT aktif`);
+    logResult(3, 'Buat & login 4 akun (Cust A, Cust B, Driver, Admin)', regAdmin.ok, regAdmin.ok ? '4 sesi JWT aktif' : `admin_users HTTP ${regAdmin.status} ${regAdmin.text}`);
 
     // -----------------------------------------------------------------------
     // 4. Driver Onboarding: Tambah Armada + STNK (status pending)
