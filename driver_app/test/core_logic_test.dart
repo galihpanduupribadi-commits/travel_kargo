@@ -21,7 +21,7 @@ void main() {
     });
   });
 
-  group('FormatUtils & Komisi Mitra (driver_app)', () {
+  group('FormatUtils, Invoice Komisi 15% & Kuota Mitra (driver_app)', () {
     test('formatRupiah dan ekstraksi titik Maps penjemputan', () {
       expect(formatRupiah(1250000), 'Rp 1.250.000');
       const rawPickup =
@@ -34,12 +34,18 @@ void main() {
       );
     });
 
-    test('validasi minimal deposit komisi 10% terhadap tarif penuh', () {
-      const double driverBalance = 50000;
-      const double truckCharter = 850000;
-      final requiredDeposit = (truckCharter * 0.10).ceilToDouble();
-      expect(requiredDeposit, 85000);
-      expect(driverBalance < requiredDeposit, isTrue);
+    test('perhitungan invoice komisi platform 15% (non-escrow)', () {
+      const double directPaidGross = 1000000;
+      final invoiceCommission = (directPaidGross * 0.15).ceilToDouble();
+      expect(invoiceCommission, 150000);
+    });
+
+    test('logika kuota keberangkatan mitra penuh = tutup otomatis', () {
+      const int kapasitas = 6;
+      int terisi = 4;
+      terisi += 2;
+      final isFullAutoClosed = terisi >= kapasitas;
+      expect(isFullAutoClosed, isTrue);
     });
   });
 }

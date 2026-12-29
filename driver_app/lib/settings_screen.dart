@@ -5,13 +5,13 @@ import 'supabase_config.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Widget loginScreen;
-  final VoidCallback? onOpenTopup;
+  final VoidCallback? onOpenCommissionInvoice;
   final bool embedded;
 
   const SettingsScreen({
     super.key,
     required this.loginScreen,
-    this.onOpenTopup,
+    this.onOpenCommissionInvoice,
     this.embedded = false,
   });
 
@@ -376,7 +376,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
 
-            if (widget.onOpenTopup != null) ...[
+            if (widget.onOpenCommissionInvoice != null) ...[
               const SizedBox(height: 14),
               Container(
                 decoration: BoxDecoration(
@@ -396,20 +396,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Icon(
-                      Icons.account_balance_wallet_rounded,
+                      Icons.receipt_long_rounded,
                       color: AppColors.goBlueDark,
                     ),
                   ),
                   title: const Text(
-                    'Top-Up Deposit Komisi',
+                    'Tagihan & Invoice Komisi (15%)',
                     style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                   subtitle: const Text(
-                    'Isi saldo dompet mitra untuk menerima pesanan',
+                    'Lihat & ekspor invoice jasa platform periode berjalan',
                     style: TextStyle(fontSize: 12),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: widget.onOpenTopup,
+                  onTap: widget.onOpenCommissionInvoice,
                 ),
               ),
             ],

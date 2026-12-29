@@ -324,18 +324,18 @@ class _DriverNotificationsScreenState extends State<DriverNotificationsScreen> {
       {
         'id': 'pay-1',
         'cat': 'payment',
-        'title': 'Saldo Dompet Mitra Tersedia',
+        'title': 'Pembayaran Langsung ke Mitra & Invoice Komisi 15%',
         'body':
-            'Saldo saat ini ${formatRupiah(widget.availableBalance)}. Penarikan instan gratis biaya admin (< 5 menit).',
+            'Tagihan komisi aktif: ${formatRupiah(widget.availableBalance)}. Pelanggan membayar langsung ke Anda (Tunai/QRIS/Rekening Mitra); komisi 15% ditagihkan via Invoice.',
         'time': 'Hari ini',
         'read': false,
       },
       {
         'id': 'pay-2',
         'cat': 'payment',
-        'title': 'Transparansi Komisi & Tip 0%',
+        'title': 'Transparansi Jasa Aplikasi Platform',
         'body':
-            '100% Tip Pelanggan langsung menjadi hak sopir tanpa potongan komisi platform.',
+            'Platform Laju tidak menahan dana/saldo Anda. Catat status "dibayar" saat menerima pembayaran pelanggan dan pantau Invoice Komisi berkala.',
         'time': 'Kemarin',
         'read': true,
       },

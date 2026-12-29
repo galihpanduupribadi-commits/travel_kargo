@@ -60,10 +60,10 @@ void main() {
       );
     });
 
-    test('perhitungan komisi 10% sesuai aturan platform', () {
+    test('perhitungan invoice komisi 15% sesuai model non-escrow platform', () {
       const charterPrice = 850000;
-      final commission = (charterPrice * 0.10).ceil();
-      expect(commission, 85000);
+      final commission = (charterPrice * 0.15).ceil();
+      expect(commission, 127500);
       expect(orderStatusLabel('pending'), 'Booking Dibuat');
       expect(orderStatusLabel('completed'), 'Selesai');
     });

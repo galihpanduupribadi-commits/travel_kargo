@@ -319,8 +319,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
                 'Berangkat',
                 formatDepartureTime(b['departure_time']),
               ),
-            _detailRow('Sopir', '${b['driver_name'] ?? 'Sopir Travel'}'),
-            _detailRow('Status', orderStatusLabel(status)),
+            _detailRow('Mitra Penyedia Jasa', '${b['driver_name'] ?? 'Mitra Operator'}'),
+            _detailRow('Status Order', orderStatusLabel(status)),
+            _detailRow(
+              'Status Bayar ke Mitra',
+              (b['payment_status'] ?? 'unpaid').toString().toLowerCase() == 'paid'
+                  ? 'Dibayar (${b['payment_method'] ?? 'Tunai'})'
+                  : 'Belum Dibayar (${b['payment_method'] ?? 'Tunai'} — langsung ke Mitra)',
+            ),
             _detailRow('Layanan', serviceTypeLabel(b['service_type'])),
             if ((b['item_description'] ?? '').toString().trim().isNotEmpty)
               _detailRow(
@@ -390,7 +396,30 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
                     _showPostOrderTipDialog(b);
                   },
                   icon: const Icon(Icons.star_rate_rounded, size: 17),
-                  label: const Text('Review, Rating & Tip'),
+                  label: const Text('Review & Rating Mitra'),
+                ),
+                if ((b['payment_status'] ?? 'unpaid').toString().toLowerCase() != 'paid')
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.goGreenDark,
+                    ),
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await _confirmDirectPaidToPartner(b);
+                    },
+                    icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+                    label: const Text('Tandai Sudah Dibayar ke Mitra'),
+                  ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.danger,
+                  ),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _showReportPartnerDialog(b);
+                  },
+                  icon: const Icon(Icons.flag_rounded, size: 17),
+                  label: const Text('Laporkan Pelanggaran Mitra'),
                 ),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
@@ -591,6 +620,159 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
         ],
       ),
     );
+  }
+
+  Future<void> _confirmDirectPaidToPartner(Map<String, dynamic> b) async {
+    final orderId = (b['id'] ?? '').toString();
+    if (orderId.isEmpty) return;
+    final method = (b['payment_method'] ?? 'Tunai').toString();
+    try {
+      await _supabase.rpc(
+        'mark_order_direct_paid',
+        params: {'p_order_id': orderId, 'p_payment_method': method},
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Status pembayaran dicatat DIBAYAR langsung ke Mitra ($method).'),
+          backgroundColor: AppColors.goGreenDark,
+        ),
+      );
+      _refresh();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mencatat status pembayaran: $e'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showReportPartnerDialog(Map<String, dynamic> b) async {
+    final orderId = (b['id'] ?? '').toString();
+    final mitraId = (b['driver_id'] ?? '').toString();
+    final driverName = (b['driver_name'] ?? 'Mitra').toString();
+    String category = 'keselamatan';
+    final descCtrl = TextEditingController();
+    bool submitting = false;
+
+    const categories = <String, String>{
+      'keselamatan': 'Keselamatan Berkendara / Kelayakan Armada',
+      'dokumen_tidak_sesuai': 'Plat / Sopir / Dokumen Tidak Sesuai',
+      'kerusakan_barang': 'Kerusakan / Kehilangan Barang',
+      'perilaku': 'Perilaku / Pelanggaran Etika',
+      'tarif_tidak_sesuai': 'Tarif Tidak Sesuai Kesepakatan',
+      'lainnya': 'Pelanggaran Lainnya',
+    };
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Laporkan Pelanggaran Mitra'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Laporkan pelanggaran oleh $driverName. Laporan akan ditinjau tim kepatuhan PT Laju dan dapat berujung pada suspend akun mitra.',
+                  style: const TextStyle(
+                    fontSize: 12.2,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  decoration: const InputDecoration(
+                    labelText: 'Kategori Pelanggaran',
+                  ),
+                  items: categories.entries
+                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                      .toList(),
+                  onChanged: submitting
+                      ? null
+                      : (v) {
+                          if (v != null) setD(() => category = v);
+                        },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  enabled: !submitting,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Kronologi / Detail Pelanggaran',
+                    hintText: 'Jelaskan kejadian secara singkat dan jelas...',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      if (descCtrl.text.trim().length < 10) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Isi kronologi minimal 10 karakter.'),
+                          ),
+                        );
+                        return;
+                      }
+                      setD(() => submitting = true);
+                      try {
+                        final uid = _supabase.auth.currentUser?.id;
+                        if (uid != null && mitraId.isNotEmpty) {
+                          await _supabase.from('partner_reports').insert({
+                            'order_id': orderId,
+                            'reporter_id': uid,
+                            'mitra_id': mitraId,
+                            'category': category,
+                            'description': descCtrl.text.trim(),
+                            'status': 'open',
+                          });
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Laporan pelanggaran terkirim ke tim kepatuhan untuk evaluasi suspend mitra.',
+                              ),
+                              backgroundColor: AppColors.goGreenDark,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setD(() => submitting = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Gagal mengirim laporan: $e'),
+                              backgroundColor: AppColors.danger,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              child: Text(submitting ? 'Mengirim...' : 'Kirim Laporan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    descCtrl.dispose();
   }
 
   Future<void> _showPostOrderTipDialog(Map<String, dynamic> b) async {

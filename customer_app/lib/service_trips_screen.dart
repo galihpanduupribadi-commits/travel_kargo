@@ -124,7 +124,9 @@ class _ServiceTripsScreenState extends State<ServiceTripsScreen> {
     try {
       var query = _supabase
           .from('trips')
-          .select('*, users(full_name), vehicles(vehicle_name, plate_number, vehicle_type)')
+          .select(
+            '*, users(full_name, partner_status), vehicles(vehicle_name, plate_number, vehicle_type)',
+          )
           .eq('status', 'scheduled');
 
       final originQuery = _originFilterCtrl.text.trim();
@@ -141,7 +143,19 @@ class _ServiceTripsScreenState extends State<ServiceTripsScreen> {
       final rawList = List.from(data);
       final filtered = rawList
           .map((item) => Map<String, dynamic>.from(item as Map))
-          .where(_matchesService)
+          .where((trip) {
+            final u = trip['users'] is Map ? trip['users'] as Map : null;
+            final pStatus = (u?['partner_status'] ?? 'verified').toString().toLowerCase();
+            if (pStatus == 'suspended' || pStatus == 'expired_docs' || pStatus == 'pending_verification') {
+              return false;
+            }
+            final kapasitas = (trip['kapasitas'] as num?)?.toInt();
+            final terisi = (trip['terisi'] as num?)?.toInt() ?? 0;
+            if (kapasitas != null && kapasitas > 0 && terisi >= kapasitas) {
+              return false;
+            }
+            return _matchesService(trip);
+          })
           .toList();
 
       if (_sortBy == 'price') {
@@ -707,18 +721,52 @@ class _ServiceTripsScreenState extends State<ServiceTripsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      driverName,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            driverName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.goGreenSoft,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Text(
+                            'Izin Valid ✓',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.goGreenDark,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     Text(
                       '$typeLabel • $vehicleName ($plateNumber)',
                       style: const TextStyle(
                         color: AppColors.textSecondary,
                         fontSize: 12,
+                      ),
+                    ),
+                    const Text(
+                      'Jadwal & tarif ditetapkan Mitra • Bayar langsung ke Mitra',
+                      style: TextStyle(
+                        color: AppColors.goBlueDark,
+                        fontSize: 10.8,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],

@@ -6,13 +6,11 @@ import 'supabase_config.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Widget loginScreen;
-  final VoidCallback? onOpenTopup;
   final bool embedded;
 
   const SettingsScreen({
     super.key,
     required this.loginScreen,
-    this.onOpenTopup,
     this.embedded = false,
   });
 
@@ -380,43 +378,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
 
-            if (widget.onOpenTopup != null) ...[
-              const SizedBox(height: 14),
-              Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: AppColors.cardBorder),
-                  boxShadow: softCardShadow(),
-                ),
-                child: ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  leading: Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.goBlueSoft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      Icons.account_balance_wallet_rounded,
-                      color: AppColors.goBlueDark,
-                    ),
-                  ),
-                  title: const Text(
-                    'Top-Up Deposit Komisi',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: const Text(
-                    'Isi saldo dompet mitra untuk menerima pesanan',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: widget.onOpenTopup,
-                ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.cardBorder),
+                boxShadow: softCardShadow(),
               ),
-            ],
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.gavel_rounded,
+                        color: AppColors.goBlueDark,
+                        size: 19,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Legalitas & Peran Platform',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'PT Laju Teknologi Transportasi adalah penyelenggara aplikasi teknologi (fasilitator) yang memverifikasi kelengkapan dokumen izin mitra (KIR, Izin Trayek, STNK, SIM, Asuransi). Pembayaran dilakukan langsung ke Mitra, dan tanggung jawab operasional/keselamatan/barang berada pada Mitra penyedia jasa. Pengelolaan data tunduk pada UU PDP No. 27 Tahun 2022.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
             const SizedBox(height: 18),
             OutlinedButton.icon(

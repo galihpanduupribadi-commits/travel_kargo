@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laju Admin — Operasional & Verifikasi</title>
+  <title>Laju Admin — Kepatuhan, Izin Mitra &amp; Invoice Komisi</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -14,9 +14,9 @@
   <main id="login-view" class="login-shell">
     <div class="login-card">
       <div class="login-hero">
-        <div class="brand-badge">LAJU ADMIN</div>
-        <h1>Portal Operasional Laju</h1>
-        <p>Verifikasi STNK armada, persetujuan top-up saldo mitra, dan pantau pesanan secara real-time.</p>
+        <div class="brand-badge">LAJU ADMIN • PT PENYELENGGARA</div>
+        <h1>Portal Kepatuhan &amp; Operasional</h1>
+        <p>Verifikasi dokumen izin mitra (KIR, Izin Trayek, STNK, SIM, Asuransi), penerbitan invoice komisi 15%, ekspor regulator, dan moderasi pelanggaran.</p>
       </div>
       <form id="login-form" class="login-form">
         <div class="field">
@@ -39,85 +39,138 @@
       <div class="topbar-left">
         <div class="logo-pill">LAJU</div>
         <div>
-          <div class="topbar-title">Laju Admin Dashboard</div>
+          <div class="topbar-title">Laju Admin — Fasilitator &amp; Kepatuhan</div>
           <div id="admin-email-label" class="topbar-sub">admin</div>
         </div>
       </div>
       <div class="topbar-actions">
+        <button id="export-regulator-csv-btn" class="btn btn-outline">Ekspor Regulator (CSV)</button>
+        <button id="export-regulator-json-btn" class="btn btn-outline">Ekspor Regulator (JSON)</button>
         <button id="refresh-btn" class="btn btn-outline">Muat Ulang</button>
         <button id="logout-btn" class="btn btn-danger-outline">Keluar</button>
       </div>
     </header>
 
     <main class="container">
+      <!-- COMPLIANCE NOTICE -->
+      <div class="compliance-banner">
+        <strong>Model Non-Escrow (PBI 20/6/2018):</strong> Platform Laju (PT Laju Teknologi Transportasi) tidak memegang dana, saldo deposit, atau pencairan mitra. Pembayaran layanan dilakukan langsung dari pelanggan ke mitra (Tunai / QRIS Mitra / Rekening Mitra). Komisi jasa aplikasi <strong>15%</strong> ditagihkan berkala melalui <strong>Invoice Komisi</strong>.
+      </div>
+
       <!-- KPI GRID -->
       <section class="kpi-grid">
         <div class="kpi-card kpi-amber">
-          <div class="kpi-label">Top-Up Menunggu</div>
-          <div id="kpi-pending-topup" class="kpi-value">0</div>
-          <div class="kpi-hint">Perlu persetujuan & isi saldo</div>
+          <div class="kpi-label">Invoice Komisi Belum Dibayar</div>
+          <div id="kpi-unpaid-invoices" class="kpi-value">0</div>
+          <div id="kpi-unpaid-total" class="kpi-hint">Tagihan: Rp 0</div>
         </div>
         <div class="kpi-card kpi-blue">
-          <div class="kpi-label">Armada Menunggu STNK</div>
-          <div id="kpi-pending-vehicles" class="kpi-value">0</div>
-          <div class="kpi-hint">Verifikasi STNK/SIM/KIR</div>
+          <div class="kpi-label">Dokumen Izin Menunggu / H-30</div>
+          <div id="kpi-pending-docs" class="kpi-value">0</div>
+          <div id="kpi-expiring-docs" class="kpi-hint">KIR, Izin Trayek, STNK, SIM, Asuransi</div>
         </div>
         <div class="kpi-card kpi-green">
           <div class="kpi-label">Pesanan Aktif</div>
           <div id="kpi-active-orders" class="kpi-value">0</div>
-          <div class="kpi-hint">Sedang berlangsung</div>
+          <div class="kpi-hint">Keberangkatan dibuka langsung oleh mitra</div>
         </div>
         <div class="kpi-card kpi-navy">
-          <div class="kpi-label">Total Dompet Mitra</div>
-          <div id="kpi-total-wallets" class="kpi-value">0</div>
-          <div id="kpi-total-balance" class="kpi-hint">Saldo: Rp 0</div>
+          <div class="kpi-label">Laporan Pelanggaran Terbuka</div>
+          <div id="kpi-open-reports" class="kpi-value">0</div>
+          <div id="kpi-suspended-partners" class="kpi-hint">Mitra disuspend: 0</div>
         </div>
       </section>
 
       <!-- TABS -->
       <nav class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="topups">Persetujuan Top-Up</button>
-        <button class="tab-btn" data-tab="vehicles">Verifikasi Armada & STNK</button>
-        <button class="tab-btn" data-tab="orders">Pantau Pesanan</button>
-        <button class="tab-btn" data-tab="wallets">Dompet Mitra</button>
+        <button class="tab-btn active" data-tab="invoices">Tagihan &amp; Invoice Komisi (15%)</button>
+        <button class="tab-btn" data-tab="documents">Verifikasi Izin Mitra</button>
+        <button class="tab-btn" data-tab="orders">Pesanan &amp; Status Bayar</button>
+        <button class="tab-btn" data-tab="reports">Laporan &amp; Suspend Mitra</button>
       </nav>
 
-      <!-- TAB 1: TOPUPS -->
-      <section id="tab-topups" class="panel">
+      <!-- TAB 1: INVOICE KOMISI 15% -->
+      <section id="tab-invoices" class="panel">
         <div class="panel-header">
-          <h2>Pengajuan Top-Up Deposit Komisi</h2>
-          <select id="topup-filter" class="select">
-            <option value="all">Semua Status</option>
-            <option value="pending" selected>Menunggu (Pending)</option>
-            <option value="approved">Disetujui</option>
-            <option value="rejected">Ditolak</option>
-          </select>
+          <div>
+            <h2>Tagihan &amp; Invoice Komisi Mitra (15%)</h2>
+            <p class="muted">Terbitkan invoice jasa platform per periode, catat pelunasan ke rekening PT, dan ekspor data invoice.</p>
+          </div>
+          <div class="toolbar-row">
+            <input id="inv-start" type="date" class="select" title="Mulai Periode" />
+            <input id="inv-end" type="date" class="select" title="Akhir Periode" />
+            <button id="generate-inv-btn" class="btn btn-primary btn-sm">Terbitkan Invoice 15%</button>
+            <button id="export-inv-csv-btn" class="btn btn-outline btn-sm">Ekspor Invoice (CSV)</button>
+            <select id="invoice-filter" class="select">
+              <option value="all">Semua Status</option>
+              <option value="unpaid" selected>Belum Dibayar</option>
+              <option value="paid">Lunas</option>
+              <option value="overdue">Jatuh Tempo</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No. Invoice &amp; Mitra</th>
+                <th>Periode</th>
+                <th>Order &amp; Omzet</th>
+                <th>Komisi 15%</th>
+                <th>Jatuh Tempo &amp; Status</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="invoices-tbody">
+              <tr><td colspan="6" class="empty-cell">Memuat data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 2: VERIFIKASI IZIN MITRA (KIR, IZIN TRAYEK, STNK, SIM, ASURANSI) -->
+      <section id="tab-documents" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>Verifikasi Dokumen Izin Mitra &amp; Masa Berlaku</h2>
+            <p class="muted">Hanya mitra dengan dokumen valid &amp; belum kedaluwarsa yang dapat tampil di aplikasi pelanggan.</p>
+          </div>
+          <div class="toolbar-row">
+            <button id="run-expiry-check-btn" class="btn btn-outline btn-sm">Cek Kedaluwarsa Sekarang</button>
+            <select id="doc-filter" class="select">
+              <option value="all">Semua Status</option>
+              <option value="pending" selected>Menunggu Verifikasi</option>
+              <option value="verified">Terverifikasi</option>
+              <option value="expiring">Segera Habis (≤30 hari)</option>
+              <option value="expired">Kedaluwarsa</option>
+              <option value="rejected">Ditolak</option>
+            </select>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Mitra</th>
-                <th>Nominal</th>
-                <th>Catatan Transfer</th>
+                <th>Jenis Dokumen &amp; Nomor</th>
+                <th>Masa Berlaku</th>
                 <th>Status</th>
                 <th>Aksi</th>
               </tr>
             </thead>
-            <tbody id="topups-tbody">
+            <tbody id="documents-tbody">
               <tr><td colspan="5" class="empty-cell">Memuat data...</td></tr>
             </tbody>
           </table>
         </div>
-      </section>
 
-      <!-- TAB 2: VEHICLES -->
-      <section id="tab-vehicles" class="panel hidden">
+        <hr class="panel-divider" />
+
         <div class="panel-header">
-          <h2>Verifikasi Armada & Dokumen STNK</h2>
+          <h3>Daftar Armada Mitra</h3>
           <select id="vehicle-filter" class="select">
-            <option value="all">Semua Status</option>
-            <option value="pending" selected>Menunggu Verifikasi</option>
+            <option value="all">Semua Armada</option>
+            <option value="pending">Menunggu Verifikasi</option>
             <option value="verified">Terverifikasi</option>
             <option value="rejected">Ditolak</option>
           </select>
@@ -126,9 +179,9 @@
           <table>
             <thead>
               <tr>
-                <th>Mitra & Armada</th>
-                <th>Jenis & Kapasitas</th>
-                <th>STNK / SIM</th>
+                <th>Mitra &amp; Armada</th>
+                <th>Jenis &amp; Kapasitas</th>
+                <th>Info Dokumen</th>
                 <th>Status</th>
                 <th>Aksi</th>
               </tr>
@@ -140,11 +193,11 @@
         </div>
       </section>
 
-      <!-- TAB 3: ORDERS -->
+      <!-- TAB 3: PESANAN & STATUS BAYAR LANGSUNG KE MITRA -->
       <section id="tab-orders" class="panel hidden">
         <div class="panel-header">
-          <h2>Pantau Pesanan Terbaru</h2>
-          <input id="order-search" type="search" class="search-input" placeholder="Cari ID, alamat, atau status..." />
+          <h2>Pantau Pesanan &amp; Status Pembayaran Langsung</h2>
+          <input id="order-search" type="search" class="search-input" placeholder="Cari ID, alamat, metode bayar, atau status..." />
         </div>
         <div class="table-wrap">
           <table>
@@ -153,8 +206,8 @@
                 <th>Order ID</th>
                 <th>Layanan</th>
                 <th>Jemput → Tujuan</th>
-                <th>Total</th>
-                <th>Status</th>
+                <th>Tarif Mitra &amp; Pembayaran</th>
+                <th>Status Order</th>
               </tr>
             </thead>
             <tbody id="orders-tbody">
@@ -164,23 +217,54 @@
         </div>
       </section>
 
-      <!-- TAB 4: WALLETS -->
-      <section id="tab-wallets" class="panel hidden">
+      <!-- TAB 4: LAPORAN PELANGGARAN & SUSPEND MITRA -->
+      <section id="tab-reports" class="panel hidden">
         <div class="panel-header">
-          <h2>Saldo & Performa Dompet Mitra</h2>
+          <div>
+            <h2>Laporan Pelanggaran &amp; Mekanisme Suspend Mitra</h2>
+            <p class="muted">Tindak lanjuti laporan pelanggan. Mitra yang disuspend otomatis disembunyikan dari aplikasi pelanggan.</p>
+          </div>
+          <select id="report-filter" class="select">
+            <option value="all">Semua Laporan</option>
+            <option value="open" selected>Terbuka (Open)</option>
+            <option value="investigating">Investigasi</option>
+            <option value="resolved">Selesai</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Laporan &amp; Pelapor</th>
+                <th>Mitra Terlapor</th>
+                <th>Kategori &amp; Kronologi</th>
+                <th>Status</th>
+                <th>Aksi Moderasi</th>
+              </tr>
+            </thead>
+            <tbody id="reports-tbody">
+              <tr><td colspan="5" class="empty-cell">Memuat data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <hr class="panel-divider" />
+
+        <div class="panel-header">
+          <h3>Status Kepatuhan &amp; Suspend Seluruh Mitra</h3>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Nama Mitra</th>
-                <th>Saldo Tersedia</th>
-                <th>Komisi Tertahan</th>
-                <th>Rating</th>
-                <th>Batal</th>
+                <th>Status Izin</th>
+                <th>Persetujuan Kemitraan</th>
+                <th>Alasan Suspend</th>
+                <th>Aksi</th>
               </tr>
             </thead>
-            <tbody id="wallets-tbody">
+            <tbody id="partners-tbody">
               <tr><td colspan="5" class="empty-cell">Memuat data...</td></tr>
             </tbody>
           </table>
@@ -189,15 +273,15 @@
     </main>
   </div>
 
-  <!-- MODAL PREVIEW FOTO STNK (SIGNED URL) -->
-  <div id="stnk-modal" class="modal hidden" role="dialog" aria-modal="true">
+  <!-- MODAL PREVIEW DOKUMEN / CETAK INVOICE -->
+  <div id="preview-modal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="stnk-modal-title">Foto STNK</h3>
-        <button id="stnk-modal-close" class="btn-icon" aria-label="Tutup">✕</button>
+        <h3 id="preview-modal-title">Pratinjau</h3>
+        <button id="preview-modal-close" class="btn-icon" aria-label="Tutup">✕</button>
       </div>
-      <div id="stnk-modal-body" class="modal-body">
-        <p class="muted">Membuat tautan aman (Signed URL)...</p>
+      <div id="preview-modal-body" class="modal-body">
+        <p class="muted">Memuat...</p>
       </div>
     </div>
   </div>

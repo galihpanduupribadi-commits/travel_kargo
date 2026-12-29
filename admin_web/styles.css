@@ -463,3 +463,31 @@ tr:last-child td {
   color: var(--muted);
   font-size: 13px;
 }
+
+.compliance-banner {
+  background: var(--sky-soft);
+  border: 1.3px solid #BFDBFE;
+  color: var(--navy);
+  border-radius: 16px;
+  padding: 14px 18px;
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+
+.toolbar-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.panel-divider {
+  border: none;
+  border-top: 1.5px solid var(--border);
+  margin: 22px 0;
+}
+
+.text-danger-bold {
+  color: var(--danger);
+  font-weight: 700;
+}
