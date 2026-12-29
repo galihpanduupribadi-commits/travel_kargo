@@ -712,7 +712,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                   SizedBox(width: 5),
                                   Text(
-                                    'Travel & Kargo',
+                                    'Laju',
                                     style: TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w800,

@@ -242,7 +242,7 @@ class _DriverOrderManagementScreenState
     final wa = normalizeWhatsAppPhone(phone);
     if (wa.isEmpty) return;
     final msg = Uri.encodeComponent(
-      'Halo, saya Mitra Driver Travel & Kargo untuk pesanan $orderRef.',
+      'Halo, saya Mitra Driver Laju untuk pesanan $orderRef.',
     );
     await launchUrl(
       Uri.parse('https://wa.me/$wa?text=$msg'),

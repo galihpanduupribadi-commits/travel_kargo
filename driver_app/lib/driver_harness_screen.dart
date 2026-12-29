@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_theme.dart';
 import 'driver_route_map_screen.dart';
-import 'driver_wallet_screen.dart';
+import 'driver_commission_invoice_screen.dart';
 import 'format_utils.dart';
 
 /// Pusat Harness Logistik Mitra:
@@ -1425,8 +1425,8 @@ class _DriverHarnessScreenState extends State<DriverHarnessScreen>
               ),
               const SizedBox(height: 10),
               _rowInfo('Order Aktif Hari Ini', '${widget.activeOrders.length} Trip'),
-              _rowInfo('Total Tagihan Cash/Transfer', formatRupiah(grossActive)),
-              _rowInfo('Setoran Komisi Sistem (10–15%)', '-${formatRupiah(estSetoran)}'),
+              _rowInfo('Total Tarif Dibayar Langsung ke Mitra', formatRupiah(grossActive)),
+              _rowInfo('Estimasi Invoice Komisi (15%)', '-${formatRupiah(estSetoran)}'),
               const Divider(height: 16),
               _rowInfo('Estimasi Bersih Mitra', formatRupiah(estNet), boldGreen: true),
               const SizedBox(height: 12),
@@ -1437,12 +1437,12 @@ class _DriverHarnessScreenState extends State<DriverHarnessScreen>
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => const DriverWalletScreen(),
+                        builder: (_) => const DriverCommissionInvoiceScreen(),
                       ),
                     );
                   },
-                  icon: const Icon(Icons.flash_on_rounded, size: 18),
-                  label: const Text('Buka Dompet, Tarik Instan & Rincian'),
+                  icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                  label: const Text('Buka Tagihan & Invoice Komisi 15%'),
                 ),
               ),
             ],

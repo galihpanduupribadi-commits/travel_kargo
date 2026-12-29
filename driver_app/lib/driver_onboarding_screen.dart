@@ -27,7 +27,10 @@ class DriverOnboardingState {
   String? ktpPhotoName;
   String simClass = 'SIM A'; // SIM A | SIM B1 | SIM B2 | SIM B2 Umum
   String simNumber = '';
+  DateTime simExpiresAt = DateTime.now().add(const Duration(days: 365));
   String? simPhotoName;
+  Uint8List? simBytes;
+  bool partnershipAgreed = false;
 
   bool livenessPassed = false;
   String? selfiePhotoName;
@@ -82,14 +85,21 @@ class _VehicleDraft {
   final TextEditingController cargoCtrl = TextEditingController(text: '1500');
   final TextEditingController stnkCtrl = TextEditingController();
   final TextEditingController bpkbCtrl = TextEditingController();
+  DateTime stnkExpiresAt = DateTime.now().add(const Duration(days: 365));
+  DateTime kirExpiresAt = DateTime.now().add(const Duration(days: 180));
+  DateTime insuranceExpiresAt = DateTime.now().add(const Duration(days: 365));
+  DateTime permitExpiresAt = DateTime.now().add(const Duration(days: 365));
 
-  // Dokumen khusus armada besar (Truk Sedang / Dump / Tronton)
+  // Dokumen izin lengkap (KIR, Asuransi, Izin Trayek / Penyelenggaraan)
   final TextEditingController kirCtrl = TextEditingController();
   final TextEditingController kirExpCtrl = TextEditingController(text: '12/2027');
   final TextEditingController insuranceCtrl = TextEditingController();
   final TextEditingController transportPermitCtrl = TextEditingController();
 
   Uint8List? stnkBytes;
+  Uint8List? kirBytes;
+  Uint8List? insuranceBytes;
+  Uint8List? transportPermitBytes;
   String? stnkFileName;
   String? bpkbFileName;
   String? photoFront;
@@ -243,15 +253,15 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
     },
     {
       'id': 'tut_otp_wallet',
-      'title': 'Verifikasi OTP, Bid Tronton & Penarikan Dompet Instan',
+      'title': 'Verifikasi OTP, Pembayaran Langsung & Invoice Komisi 15%',
       'duration': '01:50',
-      'category': 'Transaksi & Komisi',
-      'icon': Icons.account_balance_wallet_rounded,
+      'category': 'Transaksi & Invoice',
+      'icon': Icons.receipt_long_rounded,
       'color': AppColors.goGreenDark,
       'steps': [
-        'Minta 4 digit OTP Pickup saat muat & OTP Delivery saat serah terima selesai.',
-        'Gunakan kalkulator margin di Bid Mode Tronton sebelum menerima tawaran.',
-        'Tarik saldo kapan saja di menu Dompet Mitra (cair < 5 menit, 0% komisi tip).',
+        'Minta 4 digit OTP Delivery saat serah terima selesai dan terima pembayaran langsung (Tunai / QRIS Mitra / Rekening Mitra).',
+        'Catat status "dibayar" di aplikasi. Platform tidak memegang atau menahan uang pembayaran Anda.',
+        'Pantau dan lunasi Invoice Komisi jasa platform 15% per periode di tab Invoice.',
       ],
     },
   ];
@@ -485,6 +495,15 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
       return;
     }
 
+    if (!_state.partnershipAgreed) {
+      _toast(
+        'Anda wajib menyetujui Perjanjian Kemitraan Tertulis terlebih dahulu.',
+        isError: true,
+      );
+      _tabController.animateTo(1);
+      return;
+    }
+
     for (var i = 0; i < _vehicleDrafts.length; i++) {
       final v = _vehicleDrafts[i];
       final idxLabel = 'Armada #${i + 1}';
@@ -494,6 +513,13 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
           v.bpkbCtrl.text.trim().isEmpty) {
         _toast(
           '$idxLabel: Nama, plat, nomor STNK, dan nomor BPKB wajib diisi.',
+          isError: true,
+        );
+        return;
+      }
+      if (v.insuranceCtrl.text.trim().isEmpty) {
+        _toast(
+          '$idxLabel: Nomor Polis Asuransi Kendaraan/Penumpang wajib diisi beserta tanggal kedaluwarsanya.',
           isError: true,
         );
         return;
@@ -508,18 +534,16 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
         );
         return;
       }
-      if (v.isHeavyFleet) {
-        if (v.kirCtrl.text.trim().isEmpty || v.insuranceCtrl.text.trim().isEmpty) {
-          _toast(
-            '$idxLabel (Armada Besar): WAJIB mengisi Nomor Uji KIR & Asuransi Kendaraan!',
-            isError: true,
-          );
-          return;
-        }
+      if (v.isHeavyFleet && v.kirCtrl.text.trim().isEmpty) {
+        _toast(
+          '$idxLabel (Armada Barang/Besar): WAJIB mengisi Nomor Uji KIR & tanggal kedaluwarsanya!',
+          isError: true,
+        );
+        return;
       }
       if (v.isTronton && v.transportPermitCtrl.text.trim().isEmpty) {
         _toast(
-          '$idxLabel (Tronton): WAJIB mengisi Nomor Surat Izin Angkutan (SIPA)!',
+          '$idxLabel (Tronton): WAJIB mengisi Nomor Izin Trayek / Surat Izin Angkutan!',
           isError: true,
         );
         return;
@@ -548,25 +572,56 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
           );
         } catch (_) {}
 
-        // 2. Insert semua kendaraan yang didaftarkan (multi-kendaraan)
-        for (final v in _vehicleDrafts) {
-          String? stnkUrl;
-          if (v.stnkBytes != null) {
-            try {
-              final path =
-                  '$uid/stnk_${DateTime.now().millisecondsSinceEpoch}.jpg';
-              await _supabase.storage.from('stnk_documents').uploadBinary(
-                    path,
-                    v.stnkBytes!,
-                    fileOptions: const FileOptions(
-                      contentType: 'image/jpeg',
-                      upsert: false,
-                    ),
-                  );
-              stnkUrl =
-                  _supabase.storage.from('stnk_documents').getPublicUrl(path);
-            } catch (_) {}
+        try {
+          await _supabase.from('users').update({
+            'partner_status': 'pending_verification',
+            'partnership_agreed_at': DateTime.now().toUtc().toIso8601String(),
+            'partnership_agreement_version': '2026-12-v1',
+          }).eq('id', uid);
+        } catch (_) {}
+
+        Future<String?> uploadDocBytes(String prefix, Uint8List? bytes) async {
+          if (bytes == null) return null;
+          try {
+            final path =
+                '$uid/${prefix}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+            await _supabase.storage.from('stnk_documents').uploadBinary(
+                  path,
+                  bytes,
+                  fileOptions: const FileOptions(
+                    contentType: 'image/jpeg',
+                    upsert: false,
+                  ),
+                );
+            return 'stnk_documents::$path';
+          } catch (_) {
+            return null;
           }
+        }
+
+        String fmtDate(DateTime d) =>
+            '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+        // Simpan dokumen SIM pengemudi ke partner_documents
+        final simPath = await uploadDocBytes('sim', _state.simBytes);
+        try {
+          await _supabase.from('partner_documents').insert({
+            'mitra_id': uid,
+            'doc_type': 'sim',
+            'doc_number': '${_state.simClass} ${_state.simNumber}',
+            'file_path': simPath,
+            'expires_at': fmtDate(_state.simExpiresAt),
+            'verification_status': 'pending',
+          });
+        } catch (_) {}
+
+        // 2. Insert semua kendaraan & dokumen izin (STNK, KIR, Izin Trayek, Asuransi)
+        for (final v in _vehicleDrafts) {
+          final stnkUrl = await uploadDocBytes('stnk', v.stnkBytes);
+          final kirUrl = await uploadDocBytes('kir', v.kirBytes);
+          final asrUrl = await uploadDocBytes('asuransi', v.insuranceBytes);
+          final permitUrl =
+              await uploadDocBytes('izin_trayek', v.transportPermitBytes);
 
           final encodedStnk = [
             v.stnkCtrl.text.trim(),
@@ -579,19 +634,71 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
           final encodedSim =
               '${_state.simClass} ${_state.simNumber} | KTP:${_state.ktpNumber}';
 
+          String? insertedVehicleId;
           try {
-            await _supabase.from('vehicles').insert({
-              'driver_id': uid,
-              'vehicle_type': v.vehicleType,
-              'vehicle_name': v.nameCtrl.text.trim(),
-              'plate_number': v.plateCtrl.text.trim().toUpperCase(),
-              'max_passengers': v.isCargo ? 0 : (int.tryParse(v.seatsCtrl.text) ?? 6),
-              'max_cargo_kg': double.tryParse(v.cargoCtrl.text) ?? 1500,
-              'stnk_number': encodedStnk,
-              'stnk_photo_url': ?stnkUrl,
-              'sim_number': encodedSim,
+            final inserted = await _supabase
+                .from('vehicles')
+                .insert({
+                  'driver_id': uid,
+                  'vehicle_type': v.vehicleType,
+                  'vehicle_name': v.nameCtrl.text.trim(),
+                  'plate_number': v.plateCtrl.text.trim().toUpperCase(),
+                  'max_passengers':
+                      v.isCargo ? 0 : (int.tryParse(v.seatsCtrl.text) ?? 6),
+                  'max_cargo_kg': double.tryParse(v.cargoCtrl.text) ?? 1500,
+                  'stnk_number': encodedStnk,
+                  'stnk_photo_url': ?stnkUrl,
+                  'sim_number': encodedSim,
+                  'verification_status': 'pending',
+                })
+                .select('id')
+                .maybeSingle();
+            insertedVehicleId = inserted?['id']?.toString();
+          } catch (_) {}
+
+          // Simpan dokumen izin per armada ke partner_documents dengan tanggal kedaluwarsa
+          final docsToInsert = <Map<String, dynamic>>[
+            {
+              'mitra_id': uid,
+              'vehicle_id': insertedVehicleId,
+              'doc_type': 'stnk',
+              'doc_number': v.stnkCtrl.text.trim(),
+              'file_path': stnkUrl,
+              'expires_at': fmtDate(v.stnkExpiresAt),
               'verification_status': 'pending',
-            });
+            },
+            {
+              'mitra_id': uid,
+              'vehicle_id': insertedVehicleId,
+              'doc_type': 'asuransi',
+              'doc_number': v.insuranceCtrl.text.trim(),
+              'file_path': asrUrl,
+              'expires_at': fmtDate(v.insuranceExpiresAt),
+              'verification_status': 'pending',
+            },
+            if (v.kirCtrl.text.trim().isNotEmpty)
+              {
+                'mitra_id': uid,
+                'vehicle_id': insertedVehicleId,
+                'doc_type': 'kir',
+                'doc_number': v.kirCtrl.text.trim(),
+                'file_path': kirUrl,
+                'expires_at': fmtDate(v.kirExpiresAt),
+                'verification_status': 'pending',
+              },
+            if (v.transportPermitCtrl.text.trim().isNotEmpty)
+              {
+                'mitra_id': uid,
+                'vehicle_id': insertedVehicleId,
+                'doc_type': 'izin_trayek',
+                'doc_number': v.transportPermitCtrl.text.trim(),
+                'file_path': permitUrl,
+                'expires_at': fmtDate(v.permitExpiresAt),
+                'verification_status': 'pending',
+              },
+          ];
+          try {
+            await _supabase.from('partner_documents').insert(docsToInsert);
           } catch (_) {}
 
           DriverSafetyState.instance.saveVehicleDocs(
@@ -942,7 +1049,12 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
               OutlinedButton.icon(
                 onPressed: () async {
                   final f = await _pickFile();
-                  if (f != null) setState(() => _state.simPhotoName = f.name);
+                  if (f != null) {
+                    setState(() {
+                      _state.simPhotoName = f.name;
+                      _state.simBytes = f.bytes;
+                    });
+                  }
                 },
                 icon: Icon(
                   _state.simPhotoName != null
@@ -954,6 +1066,24 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
                   _state.simPhotoName != null
                       ? 'Foto SIM: ${_state.simPhotoName}'
                       : 'Upload Foto SIM Asli',
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _state.simExpiresAt,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 3650)),
+                  );
+                  if (picked != null) {
+                    setState(() => _state.simExpiresAt = picked);
+                  }
+                },
+                icon: const Icon(Icons.event_rounded, size: 17),
+                label: Text(
+                  'Masa Berlaku SIM s/d: ${_state.simExpiresAt.day.toString().padLeft(2, '0')}/${_state.simExpiresAt.month.toString().padLeft(2, '0')}/${_state.simExpiresAt.year}',
                 ),
               ),
             ],
@@ -1300,129 +1430,220 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
                     ),
                   ],
                 ),
-                if (v.isHeavyFleet) ...[
-                  const Divider(height: 20),
-                  Container(
-                    padding: const EdgeInsets.all(11),
-                    decoration: BoxDecoration(
-                      color: v.isTronton
-                          ? AppColors.dangerSoft
-                          : AppColors.goOrangeSoft,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          v.isTronton
-                              ? 'WAJIB KHUSUS TRONTON: Uji KIR + Asuransi + Surat Izin Angkutan'
-                              : 'WAJIB ARMADA BESAR: Uji KIR + Asuransi Kendaraan',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 11.8,
-                            color: v.isTronton
-                                ? AppColors.danger
-                                : AppColors.goOrange,
+                const Divider(height: 20),
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: v.isTronton
+                        ? AppColors.dangerSoft
+                        : AppColors.goBlueSoft,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'DOKUMEN IZIN & MASA BERLAKU (STNK, Asuransi, KIR, Izin Trayek)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11.5,
+                          color: v.isTronton
+                              ? AppColors.danger
+                              : AppColors.goBlueDark,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: v.stnkExpiresAt,
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(const Duration(days: 3650)),
+                          );
+                          if (picked != null) {
+                            setState(() => v.stnkExpiresAt = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.event_rounded, size: 16),
+                        label: Text(
+                          'Masa Berlaku STNK s/d: ${v.stnkExpiresAt.day.toString().padLeft(2, '0')}/${v.stnkExpiresAt.month.toString().padLeft(2, '0')}/${v.stnkExpiresAt.year}',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: v.insuranceCtrl,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'No. Polis Asuransi Kendaraan/Penumpang (Wajib)',
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: v.insuranceExpiresAt,
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(const Duration(days: 3650)),
+                          );
+                          if (picked != null) {
+                            setState(() => v.insuranceExpiresAt = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.shield_outlined, size: 16),
+                        label: Text(
+                          'Masa Berlaku Asuransi s/d: ${v.insuranceExpiresAt.day.toString().padLeft(2, '0')}/${v.insuranceExpiresAt.month.toString().padLeft(2, '0')}/${v.insuranceExpiresAt.year}',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: v.kirCtrl,
+                        decoration: InputDecoration(
+                          labelText: v.isHeavyFleet
+                              ? 'No. Uji KIR / BLU-e (Wajib Armada Barang)'
+                              : 'No. Uji KIR / BLU-e (Jika Ada)',
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: v.kirExpiresAt,
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(const Duration(days: 3650)),
+                          );
+                          if (picked != null) {
+                            setState(() {
+                              v.kirExpiresAt = picked;
+                              v.kirExpCtrl.text =
+                                  '${picked.month.toString().padLeft(2, '0')}/${picked.year}';
+                            });
+                          }
+                        },
+                        icon: const Icon(Icons.fact_check_outlined, size: 16),
+                        label: Text(
+                          'Masa Berlaku KIR s/d: ${v.kirExpiresAt.day.toString().padLeft(2, '0')}/${v.kirExpiresAt.month.toString().padLeft(2, '0')}/${v.kirExpiresAt.year}',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: v.transportPermitCtrl,
+                        decoration: InputDecoration(
+                          labelText: v.isTronton
+                              ? 'No. Izin Trayek / SIPA (Wajib Tronton)'
+                              : 'No. Izin Trayek / Penyelenggaraan (Bila Ada)',
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: v.permitExpiresAt,
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(const Duration(days: 3650)),
+                          );
+                          if (picked != null) {
+                            setState(() => v.permitExpiresAt = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.verified_outlined, size: 16),
+                        label: Text(
+                          'Masa Berlaku Izin Trayek s/d: ${v.permitExpiresAt.day.toString().padLeft(2, '0')}/${v.permitExpiresAt.month.toString().padLeft(2, '0')}/${v.permitExpiresAt.year}',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          _uploadChip(
+                            label: v.kirFileName != null
+                                ? 'Buku KIR ✓'
+                                : '+ Foto KIR',
+                            done: v.kirFileName != null,
+                            onTap: () async {
+                              final f = await _pickFile();
+                              if (f != null) {
+                                setState(() {
+                                  v.kirFileName = f.name;
+                                  v.kirBytes = f.bytes;
+                                });
+                              }
+                            },
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: TextField(
-                                controller: v.kirCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'No. Uji KIR / BLU-e',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                controller: v.kirExpCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Exp KIR',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: v.insuranceCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'No. Polis Asuransi Kendaraan (Wajib)',
-                            isDense: true,
+                          _uploadChip(
+                            label: v.insuranceFileName != null
+                                ? 'Asuransi ✓'
+                                : '+ Foto Polis',
+                            done: v.insuranceFileName != null,
+                            onTap: () async {
+                              final f = await _pickFile();
+                              if (f != null) {
+                                setState(() {
+                                  v.insuranceFileName = f.name;
+                                  v.insuranceBytes = f.bytes;
+                                });
+                              }
+                            },
                           ),
-                        ),
-                        if (v.isTronton) ...[
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: v.transportPermitCtrl,
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'No. Surat Izin Angkutan / SIPA (Wajib Tronton)',
-                              isDense: true,
-                            ),
+                          _uploadChip(
+                            label: v.transportPermitFileName != null
+                                ? 'Izin Trayek ✓'
+                                : '+ Foto Izin Trayek',
+                            done: v.transportPermitFileName != null,
+                            onTap: () async {
+                              final f = await _pickFile();
+                              if (f != null) {
+                                setState(() {
+                                  v.transportPermitFileName = f.name;
+                                  v.transportPermitBytes = f.bytes;
+                                });
+                              }
+                            },
                           ),
                         ],
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _uploadChip(
-                              label: v.kirFileName != null
-                                  ? 'Buku KIR ✓'
-                                  : '+ Foto KIR',
-                              done: v.kirFileName != null,
-                              onTap: () async {
-                                final f = await _pickFile();
-                                if (f != null) {
-                                  setState(() => v.kirFileName = f.name);
-                                }
-                              },
-                            ),
-                            _uploadChip(
-                              label: v.insuranceFileName != null
-                                  ? 'Asuransi ✓'
-                                  : '+ Foto Polis',
-                              done: v.insuranceFileName != null,
-                              onTap: () async {
-                                final f = await _pickFile();
-                                if (f != null) {
-                                  setState(() => v.insuranceFileName = f.name);
-                                }
-                              },
-                            ),
-                            if (v.isTronton)
-                              _uploadChip(
-                                label: v.transportPermitFileName != null
-                                    ? 'Izin Angkutan ✓'
-                                    : '+ Foto Izin Angkutan',
-                                done: v.transportPermitFileName != null,
-                                onTap: () async {
-                                  final f = await _pickFile();
-                                  if (f != null) {
-                                    setState(
-                                      () => v.transportPermitFileName = f.name,
-                                    );
-                                  }
-                                },
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ],
             ),
           );
         }),
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: _state.partnershipAgreed
+                  ? AppColors.goGreen
+                  : AppColors.goOrange,
+            ),
+          ),
+          child: CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _state.partnershipAgreed,
+            onChanged: (val) =>
+                setState(() => _state.partnershipAgreed = val ?? false),
+            title: const Text(
+              'Saya menyetujui Perjanjian Kemitraan Tertulis Laju (v2026-12)',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.8),
+            ),
+            subtitle: const Text(
+              'Saya bertindak sebagai penyedia jasa angkutan independen dan bertanggung jawab penuh atas keselamatan perjalanan, kecelakaan, serta kerusakan/kehilangan barang. PT Laju Teknologi Transportasi hanya bertindak sebagai fasilitator teknologi yang memverifikasi kelengkapan dokumen izin dan menerbitkan Invoice Komisi 15% berkala.',
+              style: TextStyle(fontSize: 11.4, height: 1.35),
+            ),
+          ),
+        ),
         FilledButton.icon(
           onPressed: _submittingAll ? null : _submitAllOnboarding,
           style: FilledButton.styleFrom(

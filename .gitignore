@@ -14,6 +14,9 @@ build/
 .DS_Store
 Thumbs.db
 
+# Supabase CLI temp cache
+supabase/.temp/
+
 # Backup & temporary scripts
 *.bak
 *.bak2
@@ -23,9 +26,13 @@ fix_my_bookings.py
 # Secrets & signing keys (NEVER commit)
 .env
 .env.*
+keystore/
 *.jks
 *.keystore
+key.properties
+**/key.properties
 android/key.properties
 google-services.json
+**/google-services.json
 GoogleService-Info.plist
 firebase_options.dart

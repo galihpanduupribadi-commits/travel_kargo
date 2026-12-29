@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 // ignore: depend_on_referenced_packages
 import 'package:url_launcher/url_launcher.dart';
 import 'app_theme.dart';
+import 'storage_helper.dart';
 import 'cargo_tender_screen.dart';
 import 'chat_notifier.dart';
 import 'driver_auth_screen.dart';
@@ -21,8 +22,7 @@ import 'driver_order_management_screen.dart';
 import 'driver_planning_b2b_screen.dart';
 import 'driver_route_map_screen.dart';
 import 'driver_safety_screen.dart';
-import 'driver_topup_screen.dart';
-import 'driver_wallet_screen.dart';
+import 'driver_commission_invoice_screen.dart';
 import 'epod_capture_screen.dart';
 import 'format_utils.dart';
 import 'my_bookings_screen.dart';
@@ -39,9 +39,14 @@ class DriverHomeScreen extends StatefulWidget {
 
 class _DriverHomeScreenState extends State<DriverHomeScreen> {
   final _supabase = Supabase.instance.client;
-  int _navIndex = 0; // 0: Beranda, 1: Order, 2: Dompet, 3: Armada & Akun
+  int _navIndex = 0; // 0: Beranda, 1: Order, 2: Invoice, 3: Armada & Akun
 
   Map<String, dynamic>? _wallet;
+  double _unpaidCommissionTotal = 0;
+  int _unpaidInvoiceCount = 0;
+  String _partnerStatus = 'pending_verification';
+  String? _suspendedReason;
+  int _expiringDocCount = 0;
   List<dynamic> _vehicles = [];
   List<dynamic> _trips = [];
   List<dynamic> _pastTrips = [];
@@ -291,23 +296,74 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     }
 
     try {
-      final walletData = await _supabase
-          .from('driver_wallets')
-          .select()
-          .eq('driver_id', userId)
-          .maybeSingle();
+      final results = await Future.wait<dynamic>([
+        _supabase
+            .from('driver_wallets')
+            .select()
+            .eq('driver_id', userId)
+            .maybeSingle()
+            .catchError((_) => null),
+        _supabase
+            .from('commission_invoices')
+            .select('commission_amount, status')
+            .eq('mitra_id', userId)
+            .inFilter('status', ['unpaid', 'overdue'])
+            .catchError((_) => <dynamic>[]),
+        _supabase
+            .from('users')
+            .select('partner_status, suspended_reason')
+            .eq('id', userId)
+            .maybeSingle()
+            .catchError((_) => null),
+        _supabase
+            .from('partner_documents')
+            .select('expires_at, verification_status')
+            .eq('mitra_id', userId)
+            .catchError((_) => <dynamic>[]),
+        _supabase
+            .from('vehicles')
+            .select()
+            .eq('driver_id', userId)
+            .order('created_at', ascending: false),
+        _supabase
+            .from('trips')
+            .select('*, vehicles(vehicle_name, plate_number, vehicle_type)')
+            .eq('driver_id', userId)
+            .order('departure_time', ascending: false),
+      ]);
 
-      final vehiclesData = await _supabase
-          .from('vehicles')
-          .select()
-          .eq('driver_id', userId)
-          .order('created_at', ascending: false);
+      final walletData = results[0] as Map<String, dynamic>?;
+      final invRows = results[1] as List<dynamic>;
+      final uRow = results[2] as Map<String, dynamic>?;
+      final docRows = results[3] as List<dynamic>;
+      final vehiclesData = results[4];
+      final tripsData = results[5];
 
-      final tripsData = await _supabase
-          .from('trips')
-          .select('*, vehicles(vehicle_name, plate_number, vehicle_type)')
-          .eq('driver_id', userId)
-          .order('departure_time', ascending: false);
+      double unpaidCommission = 0;
+      int unpaidInvCount = 0;
+      for (final row in invRows) {
+        final m = Map<String, dynamic>.from(row as Map);
+        unpaidInvCount++;
+        unpaidCommission += ((m['commission_amount'] as num?) ?? 0).toDouble();
+      }
+
+      String partnerStatus = 'pending_verification';
+      String? suspendedReason;
+      if (uRow != null) {
+        partnerStatus =
+            (uRow['partner_status'] ?? 'pending_verification').toString();
+        suspendedReason = uRow['suspended_reason']?.toString();
+      }
+
+      int expiringDocs = 0;
+      final limitDate = DateTime.now().add(const Duration(days: 30));
+      for (final row in docRows) {
+        final m = Map<String, dynamic>.from(row as Map);
+        final exp = DateTime.tryParse((m['expires_at'] ?? '').toString());
+        if (exp != null && !exp.isAfter(limitDate)) {
+          expiringDocs++;
+        }
+      }
 
       List<dynamic> ordersData = [];
       List<Map<String, dynamic>> allOrdersCache = [];
@@ -485,6 +541,11 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       }
       setState(() {
         _wallet = walletData;
+        _unpaidCommissionTotal = unpaidCommission;
+        _unpaidInvoiceCount = unpaidInvCount;
+        _partnerStatus = partnerStatus;
+        _suspendedReason = suspendedReason;
+        _expiringDocCount = expiringDocs;
         _vehicles = vList;
         _trips = activeTrips;
         _pastTrips = pastTrips;
@@ -505,6 +566,27 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   }
 
   Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari Akun Mitra?'),
+        content: const Text(
+          'Apakah Anda yakin ingin keluar dari akun Mitra Pengemudi ini?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _supabase.auth.signOut();
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -920,9 +1002,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                   upsert: false,
                                 ),
                               );
-                          final stnkPhotoUrl = _supabase.storage
-                              .from('stnk_documents')
-                              .getPublicUrl(storagePath);
+                          // Simpan path privat (akses melalui Signed URL, bukan public URL)
+                          final stnkPhotoUrl = 'stnk_documents::$storagePath';
 
                           final encodedStnk = kirCtrl.text.trim().isNotEmpty
                               ? '${stnkCtrl.text.trim()} | KIR:${kirCtrl.text.trim()}'
@@ -987,53 +1068,26 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   Future<void> _showCreateTripDialog() async {
     if (_vehicles.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tambahkan armada terlebih dahulu sebelum membuat jadwal.')),
+        const SnackBar(
+          content: Text('Tambahkan armada terlebih dahulu sebelum membuka keberangkatan.'),
+        ),
       );
       return;
     }
 
-    // Ambil saldo terbaru langsung dari Supabase agar tidak memakai data lama
-    final userId = _supabase.auth.currentUser?.id;
-    if (userId != null) {
-      try {
-        final latestWallet = await _supabase
-            .from('driver_wallets')
-            .select()
-            .eq('driver_id', userId)
-            .maybeSingle();
-        if (latestWallet != null && mounted) {
-          setState(() => _wallet = latestWallet);
-        }
-      } catch (_) {}
-    }
-
-    if (!mounted) return;
-    final balance = (_wallet?['available_balance'] as num? ?? 0).toDouble();
-    if (balance <= 0) {
+    if (_partnerStatus == 'suspended') {
       await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Saldo Deposit Tidak Mencukupi'),
+          title: const Text('Akun Mitra Sedang Disuspend'),
           content: Text(
-            'Saldo deposit komisi Anda saat ini ${formatRupiah(balance)}.\n\n'
-            'Anda perlu mengisi saldo terlebih dahulu sebelum menerbitkan jadwal baru agar pesanan pelanggan tidak gagal.',
+            'Anda tidak dapat membuka keberangkatan baru saat status akun disuspend.\n\n'
+            'Alasan: ${_suspendedReason ?? 'Pelanggaran ketentuan kemitraan / keselamatan.'}',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Tutup'),
-            ),
-            FilledButton.icon(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const DriverTopupScreen()),
-                );
-                _loadDashboardData();
-              },
-              icon: const Icon(Icons.account_balance_wallet_outlined, size: 18),
-              label: const Text('Top-Up Sekarang'),
             ),
           ],
         ),
@@ -1041,12 +1095,19 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       return;
     }
 
-    Map<String, dynamic> selectedVehicle = Map<String, dynamic>.from(_vehicles.first as Map);
+    Map<String, dynamic> selectedVehicle =
+        Map<String, dynamic>.from(_vehicles.first as Map);
     final originCtrl = TextEditingController();
     final destCtrl = TextEditingController();
     final seatPriceCtrl = TextEditingController(text: '150000');
     final kgPriceCtrl = TextEditingController(text: '5000');
     final charterPriceCtrl = TextEditingController(text: '850000');
+    final initialSeats = (selectedVehicle['max_passengers'] as num? ?? 6).toInt();
+    final kuotaCtrl = TextEditingController(
+      text: _isCargoVehicle(selectedVehicle['vehicle_type'].toString())
+          ? '1'
+          : '${initialSeats > 0 ? initialSeats : 6}',
+    );
     DateTime departureTime = DateTime.now().add(const Duration(hours: 3));
 
     await showDialog(
@@ -1057,30 +1118,39 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           final isCargo = _isCargoVehicle(vType);
           final isDump = isDumpTruckType(vType);
           final isTronton = vType == 'flatbed_truck';
-          const commissionRate = 0.10;
-          final charterVal =
-              double.tryParse(charterPriceCtrl.text.replaceAll('.', '').trim()) ?? 0;
-          final seatVal =
-              double.tryParse(seatPriceCtrl.text.replaceAll('.', '').trim()) ?? 0;
-          final maxSeats = (selectedVehicle['max_passengers'] as num? ?? 0).toInt();
-          final maxOrderVal = isCargo
-              ? charterVal
-              : (charterVal > seatVal * maxSeats ? charterVal : seatVal * maxSeats);
-          final requiredDeposit = (maxOrderVal * commissionRate).ceilToDouble();
-          final isBalanceShort = balance < requiredDeposit;
+          final needsVerification = _partnerStatus != 'verified';
 
           return AlertDialog(
             title: Text(
               isDump
-                  ? 'Terbitkan Jadwal Dump Truck'
+                  ? 'Buka Keberangkatan Dump Truck'
                   : (isTronton
-                      ? 'Terbitkan Jadwal Tronton'
-                      : 'Terbitkan Jadwal Perjalanan'),
+                      ? 'Buka Keberangkatan Tronton'
+                      : 'Buka Keberangkatan Mitra'),
             ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (needsVerification) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.goOrangeSoft,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        'Catatan Izin: Keberangkatan Anda hanya akan tampil di aplikasi pelanggan setelah dokumen wajib (STNK, SIM, Asuransi, dan KIR/Izin Trayek bila berlaku) terverifikasi & aktif.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.goOrange,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                   DropdownButtonFormField<String>(
                     initialValue: selectedVehicle['id'].toString(),
                     decoration: const InputDecoration(labelText: 'Pilih Armada'),
@@ -1103,6 +1173,13 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                       );
                       setDialogState(() {
                         selectedVehicle = Map<String, dynamic>.from(found as Map);
+                        final nextIsCargo = _isCargoVehicle(
+                          selectedVehicle['vehicle_type'].toString(),
+                        );
+                        final seats =
+                            (selectedVehicle['max_passengers'] as num? ?? 6).toInt();
+                        kuotaCtrl.text =
+                            nextIsCargo ? '1' : '${seats > 0 ? seats : 6}';
                       });
                     },
                   ),
@@ -1124,32 +1201,18 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                           : (isCargo ? 'Kota / Lokasi Bongkar' : 'Kota Tujuan'),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  if (isCargo)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.info_outline_rounded,
-                            size: 15,
-                            color: AppColors.goBlueDark,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              isDump
-                                  ? 'Jadwal Dump Truck fleksibel per ritase dan bisa disesuaikan kesepakatan proyek.'
-                                  : 'Jadwal Tronton / truk bersifat fleksibel dan bisa diubah kapan saja sesuai kesepakatan.',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AppColors.goBlueDark,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: kuotaCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: isCargo
+                          ? 'Kuota Unit / Slot Pesanan Mitra'
+                          : 'Kapasitas Kursi Keberangkatan (Kuota Mitra)',
+                      helperText: 'Otomatis tutup & kirim notifikasi saat kuota penuh.',
                     ),
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -1267,8 +1330,9 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                     TextField(
                       controller: seatPriceCtrl,
                       keyboardType: TextInputType.number,
-                      onChanged: (_) => setDialogState(() {}),
-                      decoration: const InputDecoration(labelText: 'Tarif Per Kursi (Rp)'),
+                      decoration: const InputDecoration(
+                        labelText: 'Harga Mitra Per Kursi (Rp)',
+                      ),
                     ),
                   ],
                   const SizedBox(height: 10),
@@ -1277,23 +1341,22 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: isCargo
-                          ? 'Tarif Muatan / Paket Per Kg (Rp)'
-                          : 'Tarif Titip Paket Per Kg (Rp)',
+                          ? 'Harga Mitra Muatan / Paket Per Kg (Rp)'
+                          : 'Harga Mitra Titip Paket Per Kg (Rp)',
                     ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: charterPriceCtrl,
                     keyboardType: TextInputType.number,
-                    onChanged: (_) => setDialogState(() {}),
                     decoration: InputDecoration(
                       labelText: isDump
-                          ? 'Tarif Per Ritase Dump Truck (Rp)'
+                          ? 'Harga Mitra Per Ritase Dump Truck (Rp)'
                           : (isTronton
-                              ? 'Tarif Sewa Penuh Tronton (Rp)'
+                              ? 'Harga Mitra Sewa Penuh Tronton (Rp)'
                               : (isCargo
-                                  ? 'Tarif Sewa Penuh Pikap/Truk (Rp)'
-                                  : 'Tarif Charter Mobil Penuh (Rp)')),
+                                  ? 'Harga Mitra Sewa Penuh Pikap/Truk (Rp)'
+                                  : 'Harga Mitra Charter Mobil Penuh (Rp)')),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1301,42 +1364,18 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: isBalanceShort
-                          ? Colors.red.shade50
-                          : Colors.indigo.shade50,
+                      color: AppColors.goBlueSoft,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                        color: isBalanceShort
-                            ? Colors.red.shade300
-                            : Colors.indigo.shade200,
+                        color: AppColors.goBlue.withValues(alpha: 0.35),
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Saldo Deposit: ${formatRupiah(balance)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: isBalanceShort
-                                ? Colors.red.shade800
-                                : Colors.indigo.shade900,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isBalanceShort
-                              ? 'Saldo kurang! Minimal butuh ${formatRupiah(requiredDeposit)} (10% dari tarif penuh) agar jadwal ini bisa diterbitkan.'
-                              : 'Minimal deposit komisi (10%): ${formatRupiah(requiredDeposit)} — Saldo mencukupi.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: isBalanceShort
-                                ? Colors.red.shade700
-                                : Colors.indigo.shade800,
-                          ),
-                        ),
-                      ],
+                    child: const Text(
+                      'Tanpa deposit/top-up! Rute, jam berangkat, kuota, dan harga ditetapkan penuh oleh Mitra. Pelanggan membayar langsung ke Anda; komisi jasa aplikasi 15% ditagihkan via Invoice Komisi berkala.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.goBlueDark,
+                      ),
                     ),
                   ),
                 ],
@@ -1347,67 +1386,65 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Batal'),
               ),
-              if (isBalanceShort)
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.orange.shade800,
-                  ),
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const DriverTopupScreen()),
+              FilledButton(
+                onPressed: () async {
+                  if (originCtrl.text.trim().isEmpty ||
+                      destCtrl.text.trim().isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Kota asal dan kota tujuan wajib diisi.'),
+                      ),
                     );
+                    return;
+                  }
+
+                  final isCargoFinal = _isCargoVehicle(
+                    selectedVehicle['vehicle_type'].toString(),
+                  );
+                  final kapasitas =
+                      (int.tryParse(kuotaCtrl.text.trim()) ?? 1).clamp(1, 100);
+                  final seatPrice = isCargoFinal
+                      ? 0.0
+                      : (double.tryParse(seatPriceCtrl.text.trim()) ?? 0.0);
+                  final kgPrice =
+                      double.tryParse(kgPriceCtrl.text.trim()) ?? 0.0;
+                  final charterPrice =
+                      double.tryParse(charterPriceCtrl.text.trim()) ?? 0.0;
+                  final mitraId = _supabase.auth.currentUser!.id;
+                  final berangkatIso = departureTime.toUtc().toIso8601String();
+
+                  try {
+                    await _supabase.from('trips').insert({
+                      'driver_id': mitraId,
+                      'mitra_id': mitraId,
+                      'vehicle_id': selectedVehicle['id'],
+                      'origin_city': originCtrl.text.trim(),
+                      'dest_city': destCtrl.text.trim(),
+                      'departure_time': berangkatIso,
+                      'berangkat_at': berangkatIso,
+                      'kapasitas': kapasitas,
+                      'terisi': 0,
+                      'available_seats': isCargoFinal ? 0 : kapasitas,
+                      'available_cargo_kg': selectedVehicle['max_cargo_kg'],
+                      'price_per_seat': seatPrice,
+                      'price_per_kg': kgPrice,
+                      'charter_price': charterPrice,
+                      'harga_mitra':
+                          isCargoFinal ? charterPrice : seatPrice,
+                      'status': 'scheduled',
+                    });
+                    if (!ctx.mounted) return;
+                    Navigator.pop(ctx);
                     _loadDashboardData();
-                  },
-                  icon: const Icon(
-                    Icons.account_balance_wallet_outlined,
-                    size: 18,
-                  ),
-                  label: const Text('Top-Up Saldo'),
-                )
-              else
-                FilledButton(
-                  onPressed: () async {
-                    if (originCtrl.text.trim().isEmpty || destCtrl.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Kota asal dan kota tujuan wajib diisi.'),
-                        ),
-                      );
-                      return;
-                    }
-
-                    final isCargoFinal =
-                        _isCargoVehicle(selectedVehicle['vehicle_type'].toString());
-
-                    try {
-                      await _supabase.from('trips').insert({
-                        'driver_id': _supabase.auth.currentUser!.id,
-                        'vehicle_id': selectedVehicle['id'],
-                        'origin_city': originCtrl.text.trim(),
-                        'dest_city': destCtrl.text.trim(),
-                        'departure_time': departureTime.toUtc().toIso8601String(),
-                        'available_seats': isCargoFinal ? 0 : selectedVehicle['max_passengers'],
-                        'available_cargo_kg': selectedVehicle['max_cargo_kg'],
-                        'price_per_seat':
-                            isCargoFinal ? 0 : (double.tryParse(seatPriceCtrl.text) ?? 0),
-                        'price_per_kg': double.tryParse(kgPriceCtrl.text) ?? 0,
-                        'charter_price': double.tryParse(charterPriceCtrl.text) ?? 0,
-                        'status': 'scheduled',
-                      });
-                      if (!ctx.mounted) return;
-                      Navigator.pop(ctx);
-                      _loadDashboardData();
-                    } catch (e) {
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Gagal menerbitkan jadwal: $e')),
-                      );
-                    }
-                  },
-                  child: const Text('Terbitkan'),
-                ),
+                  } catch (e) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Gagal membuka keberangkatan: $e')),
+                    );
+                  }
+                },
+                child: const Text('Buka Keberangkatan'),
+              ),
             ],
           );
         },
@@ -1656,9 +1693,10 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                 ),
                 _driverNavItem(
                   index: 2,
-                  icon: Icons.account_balance_wallet_outlined,
-                  activeIcon: Icons.account_balance_wallet_rounded,
-                  label: 'Dompet',
+                  icon: Icons.receipt_long_outlined,
+                  activeIcon: Icons.receipt_long_rounded,
+                  label: 'Invoice',
+                  badgeCount: _unpaidInvoiceCount,
                 ),
                 _driverNavItem(
                   index: 3,
@@ -2064,15 +2102,15 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           child: Column(
             children: [
               _menuRowTile(
-                icon: Icons.account_balance_wallet_rounded,
+                icon: Icons.receipt_long_rounded,
                 color: AppColors.goGreenDark,
-                title: 'Dompet Lengkap, Komisi 85% & Laporan PDF',
-                subtitle: 'Tarik cepat, skor keuangan, bonus harian & BPJS',
+                title: 'Tagihan & Invoice Komisi 15% (Ekspor PDF)',
+                subtitle: 'Pembayaran langsung ke mitra, cetak invoice & riwayat',
                 onTap: () async {
                   await Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => const DriverWalletScreen(),
+                      builder: (_) => const DriverCommissionInvoiceScreen(),
                     ),
                   );
                   _loadDashboardData();
@@ -2260,11 +2298,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                     MaterialPageRoute(
                       builder: (_) => SettingsScreen(
                         loginScreen: const DriverAuthScreen(),
-                        onOpenTopup: () async {
+                        onOpenCommissionInvoice: () async {
                           await Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => const DriverTopupScreen(),
+                              builder: (_) =>
+                                  const DriverCommissionInvoiceScreen(),
                             ),
                           );
                           _loadDashboardData();
@@ -2423,7 +2462,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           ),
           Expanded(
             child: Text(
-              'Saldo ${formatRupiah(availBalance)} • $_todayTripCount Order',
+              'Komisi 15%: ${formatRupiah(_unpaidCommissionTotal)} • $_todayTripCount Order',
               style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
@@ -3262,21 +3301,21 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     int cancelCount,
     bool isNegative,
   ) {
+    final hasUnpaid = _unpaidCommissionTotal > 0;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: isNegative
+          colors: _partnerStatus == 'suspended'
               ? [const Color(0xFF9F1239), AppColors.danger]
-              : [AppColors.goBlueDark, AppColors.goBlue],
+              : [AppColors.darkInk, AppColors.goBlueDark],
         ),
         borderRadius: BorderRadius.circular(26),
         boxShadow: [
           BoxShadow(
-            color: (isNegative ? AppColors.danger : AppColors.goBlue)
-                .withValues(alpha: 0.28),
+            color: AppColors.goBlueDark.withValues(alpha: 0.28),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -3291,13 +3330,13 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
               const Row(
                 children: [
                   Icon(
-                    Icons.account_balance_wallet_rounded,
+                    Icons.receipt_long_rounded,
                     color: Colors.white,
                     size: 16,
                   ),
                   SizedBox(width: 6),
                   Text(
-                    'Dompet Deposit Komisi',
+                    'Tagihan Komisi Platform (15%)',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 13,
@@ -3339,137 +3378,89 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: Text(
-                  formatRupiah(availBalance),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.6,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      formatRupiah(_unpaidCommissionTotal),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                    Text(
+                      hasUnpaid
+                          ? '$_unpaidInvoiceCount invoice belum dibayar'
+                          : 'Tidak ada tunggakan invoice komisi',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.16),
-                      foregroundColor: Colors.white,
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.5),
-                      ),
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                    ),
-                    onPressed: () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const DriverWalletScreen(),
-                        ),
-                      );
-                      _loadDashboardData();
-                    },
-                    icon: const Icon(Icons.flash_on_rounded, size: 16),
-                    label: const Text('Tarik'),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: AppColors.goBlueDark,
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppColors.goBlueDark,
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
+                ),
+                onPressed: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const DriverCommissionInvoiceScreen(),
                     ),
-                    onPressed: () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const DriverTopupScreen(),
-                        ),
-                      );
-                      _loadDashboardData();
-                    },
-                    icon: const Icon(Icons.add_circle_rounded, size: 17),
-                    label: const Text('Top-Up'),
-                  ),
-                ],
+                  );
+                  _loadDashboardData();
+                },
+                icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                label: const Text('Invoice & Ekspor'),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () async {
-              await Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const DriverWalletScreen()),
-              );
-              _loadDashboardData();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Row(
-                    children: [
-                      Text(
-                        'Komisi Tertahan • Riwayat & Rincian',
-                        style: TextStyle(color: Colors.white, fontSize: 11.8),
-                      ),
-                    ],
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Pembayaran langsung ke Mitra (Tunai/QRIS/Rekening Mitra)',
+                    style: TextStyle(color: Colors.white, fontSize: 11.2),
                   ),
-                  Row(
-                    children: [
-                      Text(
-                        formatRupiah(heldBalance),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const Icon(
-                        Icons.chevron_right_rounded,
-                        color: Colors.white,
-                        size: 16,
-                      ),
-                    ],
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Omzet: ${formatRupiah(_todayNetIncome)}',
+                  style: const TextStyle(
+                    color: AppColors.goGreenGlow,
+                    fontSize: 11.8,
+                    fontWeight: FontWeight.w800,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-          if (isNegative) ...[
-            const SizedBox(height: 10),
-            const Text(
-              'Peringatan: Kredit minus akibat pembatalan. Harap top-up untuk membuat jadwal baru.',
-              style: TextStyle(
+          if (_expiringDocCount > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Peringatan Izin: $_expiringDocCount dokumen izin (KIR/Izin Trayek/STNK/SIM/Asuransi) kedaluwarsa atau akan habis ≤30 hari.',
+              style: const TextStyle(
                 color: Color(0xFFFEF08A),
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ] else if (availBalance <= 0) ...[
-            const SizedBox(height: 10),
-            const Text(
-              'Saldo deposit Rp 0. Harap top-up terlebih dahulu agar dapat menerbitkan jadwal baru.',
-              style: TextStyle(
-                color: Color(0xFFFEF08A),
-                fontSize: 12,
+                fontSize: 11.8,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -3532,7 +3523,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                   value: cashOk,
                   onChanged: (v) => setDialogState(() => cashOk = v ?? false),
                   title: Text(
-                    'Pembayaran tunai ${formatRupiah(b['total_price'])} sudah diterima.',
+                    'Pembayaran langsung ke Mitra (${formatRupiah(b['total_price'])}) via Tunai/QRIS/Rekening Mitra sudah diterima.',
                     style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
@@ -3600,6 +3591,15 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
         throw 'Perubahan status tidak tersimpan di database (0 baris ter-update — cek RLS policy UPDATE tabel orders untuk driver).';
       }
       if (newStatus == 'completed') {
+        try {
+          await _supabase.rpc(
+            'mark_order_direct_paid',
+            params: {
+              'p_order_id': orderId,
+              'p_payment_method': (b['payment_method'] ?? 'Tunai').toString(),
+            },
+          );
+        } catch (_) {}
         final tripId = (b['trip_id'] ?? '').toString();
         await _completeTripIfAllOrdersDone(tripId);
       }
@@ -3945,21 +3945,43 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     );
   }
 
-  void _showStnkPhotoPreview(String plateNumber, String url) {
+  void _showStnkPhotoPreview(String plateNumber, String rawPathOrUrl) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Foto STNK • $plateNumber'),
-        content: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.network(
-            url,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('Gagal memuat foto STNK.'),
-            ),
+        content: FutureBuilder<String?>(
+          future: resolvePrivateStorageUrl(
+            _supabase,
+            rawPathOrUrl,
+            defaultBucket: 'stnk_documents',
           ),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 160,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final signedUrl = snapshot.data;
+            if (signedUrl == null || signedUrl.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('Gagal membuat tautan aman (Signed URL) untuk STNK.'),
+              );
+            }
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.network(
+                signedUrl,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('Gagal memuat foto STNK.'),
+                ),
+              ),
+            );
+          },
         ),
         actions: [
           TextButton(
@@ -4358,7 +4380,26 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                         ),
                       ),
                     ),
-                    if (isCargo)
+                    if (status == 'full')
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.dangerSoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'PENUH • TUTUP OTOMATIS',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      )
+                    else if (isCargo)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 9,
@@ -4381,7 +4422,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  '${vehicle?['vehicle_name'] ?? 'Armada'} (${vehicle?['plate_number'] ?? '-'}) • $status',
+                  '${vehicle?['vehicle_name'] ?? 'Armada'} (${vehicle?['plate_number'] ?? '-'}) • Kuota ${trip['terisi'] ?? 0}/${trip['kapasitas'] ?? trip['available_seats'] ?? 1} • $status',
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,

@@ -104,8 +104,8 @@ class _BookingSheetState extends State<BookingSheet> {
   Uint8List? _cargoPhotoBytes;
   String? _cargoPhotoName;
 
-  // ===== PEMBAYARAN (Multi-metode, Split Payment, DP 30%, Tip Driver, Corporate B2B, Subsidi) =====
-  String _paymentMethod = 'Cash'; // Cash, COD, QRIS, E-Wallet, Transfer, Billing Korporat
+  // ===== PEMBAYARAN LANGSUNG KE MITRA (Non-Escrow: Tunai / QRIS Mitra / Rekening Mitra) =====
+  String _paymentMethod = 'Tunai'; // Tunai, QRIS Mitra, Transfer Rekening Mitra, COD, Billing Korporat
   bool _enableSplitPayment = false;
   int _splitPartyCount = 2;
   final _splitParty1Ctrl = TextEditingController(text: 'Pengirim / PT A');
@@ -852,7 +852,7 @@ class _BookingSheetState extends State<BookingSheet> {
 
       final uploadedPhotoUrl = await _tryUploadCargoPhoto(userId);
 
-      await _supabase.rpc('create_booking_and_hold_fee', params: {
+      final dynamic rpcResult = await _supabase.rpc('create_partner_booking', params: {
         'p_trip_id': widget.trip['id'],
         'p_customer_id': userId,
         'p_service_type': widget.serviceType,
@@ -864,7 +864,33 @@ class _BookingSheetState extends State<BookingSheet> {
           uploadedPhotoUrl: uploadedPhotoUrl,
         ),
         'p_total_price': _totalPrice,
+        'p_payment_method': _paymentMethod,
       });
+
+      // Beri tahu mitra melalui FCM ketika pesanan masuk / kuota penuh (tutup otomatis)
+      try {
+        final resMap = rpcResult is Map ? Map<String, dynamic>.from(rpcResult) : const <String, dynamic>{};
+        final mitraId = (resMap['mitra_id'] ?? widget.trip['mitra_id'] ?? widget.trip['driver_id'] ?? '').toString();
+        final tripFull = resMap['trip_now_full'] == true;
+        if (mitraId.isNotEmpty) {
+          await _supabase.functions.invoke(
+            'send-push',
+            body: {
+              'recipient_user_id': mitraId,
+              'title': tripFull
+                  ? 'Kuota Keberangkatan Penuh (Tutup Otomatis)!'
+                  : 'Pesanan Baru Masuk ke Keberangkatan Anda',
+              'body': tripFull
+                  ? 'Kuota rute ${widget.trip['origin_city'] ?? ''} → ${widget.trip['dest_city'] ?? ''} telah penuh (${resMap['terisi'] ?? ''}/${resMap['kapasitas'] ?? ''}). Keberangkatan otomatis ditutup dan siap dijalankan.'
+                  : 'Ada pesanan baru (${_serviceLabel}) untuk rute ${widget.trip['origin_city'] ?? ''} → ${widget.trip['dest_city'] ?? ''}. Pembayaran langsung ke Anda ($_paymentMethod).',
+              'data': {
+                'type': tripFull ? 'trip_quota_full' : 'new_partner_order',
+                'trip_id': (widget.trip['id'] ?? '').toString(),
+              },
+            },
+          );
+        }
+      } catch (_) {}
 
       if (_paymentMethod == 'Billing Korporat') {
         CorporateB2BState.instance.recordCorporateSpend(_totalPrice);
@@ -875,7 +901,9 @@ class _BookingSheetState extends State<BookingSheet> {
       widget.onSuccess();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Pesanan berhasil dibuat dan diteruskan ke sopir!'),
+          content: Text(
+            'Pesanan berhasil diteruskan ke Mitra! Pembayaran dilakukan langsung ke Mitra.',
+          ),
           backgroundColor: AppColors.goGreenDark,
         ),
       );
@@ -883,11 +911,11 @@ class _BookingSheetState extends State<BookingSheet> {
       if (!mounted) return;
       final errStr = e.toString();
       final lower = errStr.toLowerCase();
-      final friendlyMsg = (lower.contains('saldo') ||
-              lower.contains('balance') ||
-              lower.contains('insufficient'))
-          ? 'Maaf, armada ini sedang tidak dapat menerima pesanan (saldo deposit mitra belum mencukupi). Silakan pilih jadwal/armada lain.'
-          : 'Gagal memesan: $errStr';
+      final friendlyMsg = (lower.contains('penuh') || lower.contains('kuota') || lower.contains('ditutup'))
+          ? 'Kuota keberangkatan mitra ini sudah penuh dan ditutup otomatis. Silakan pilih keberangkatan mitra lain.'
+          : (lower.contains('verifikasi') || lower.contains('suspend') || lower.contains('kedaluwarsa'))
+              ? 'Mitra ini sementara tidak tersedia karena dokumen izin sedang diperbarui/tidak aktif. Silakan pilih mitra terverifikasi lain.'
+              : 'Gagal memesan: $errStr';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(friendlyMsg),
@@ -2482,25 +2510,35 @@ class _BookingSheetState extends State<BookingSheet> {
                         color: AppColors.goGreenDark,
                       ),
                       SizedBox(width: 6),
-                      Text(
-                        'Metode Pembayaran',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
+                      Expanded(
+                        child: Text(
+                          'Pembayaran Langsung ke Mitra',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                          ),
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Pembayaran dilakukan langsung ke Mitra/Sopir (Tunai, QRIS atas nama Mitra, atau Rekening Mitra). PT Laju Teknologi Transportasi hanya bertindak sebagai fasilitator teknologi, tidak memegang dana, dan hanya mencatat status "dibayar".',
+                    style: TextStyle(
+                      fontSize: 11.3,
+                      color: AppColors.textSecondary,
+                      height: 1.35,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      'Cash',
+                      'Tunai',
+                      'QRIS Mitra',
+                      'Transfer Rekening Mitra',
                       'COD',
-                      'QRIS',
-                      'E-Wallet',
-                      'Transfer',
                       if (CorporateB2BState.instance.isCorporateAccount)
                         'Billing Korporat',
                     ].map((m) {
@@ -2554,16 +2592,13 @@ class _BookingSheetState extends State<BookingSheet> {
                         ],
                       ),
                     ),
-                  ] else if (_paymentMethod == 'QRIS' ||
-                      _paymentMethod == 'Transfer' ||
-                      _paymentMethod == 'E-Wallet') ...[
+                  ] else if (_paymentMethod == 'QRIS Mitra' ||
+                      _paymentMethod == 'Transfer Rekening Mitra') ...[
                     const SizedBox(height: 6),
                     Text(
-                      _paymentMethod == 'QRIS'
-                          ? 'Kode QRIS & Invoice otomatis tersedia di halaman Pesanan Saya.'
-                          : (_paymentMethod == 'Transfer'
-                              ? 'Virtual Account / rekening transfer tertera pada Invoice B2B otomatis.'
-                              : 'Mendukung OVO, DANA, ShopeePay, dan LinkAja.'),
+                      _paymentMethod == 'QRIS Mitra'
+                          ? 'Scan kode QRIS atas nama Mitra saat bertemu/serah terima. Aplikasi hanya mencatat status "dibayar".'
+                          : 'Transfer langsung ke rekening atas nama Mitra penyedia jasa. Aplikasi tidak menerima transfer tarif perjalanan.',
                       style: const TextStyle(
                         fontSize: 11.5,
                         color: AppColors.goBlueDark,
@@ -2571,6 +2606,22 @@ class _BookingSheetState extends State<BookingSheet> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.goBlueSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'Disclaimer Fasilitator: Jasa angkutan diselenggarakan oleh Mitra independen dengan izin terverifikasi. Tanggung jawab keselamatan perjalanan, kecelakaan, serta kerusakan/kehilangan barang berada pada Mitra penyedia jasa sesuai Syarat & Ketentuan.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.goBlueDark,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
 
                   // Subsidi Ongkir Pelanggan Setia
                   const Divider(height: 16),

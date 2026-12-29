@@ -4,17 +4,27 @@ import 'app_theme.dart';
 import 'chat_notifier.dart';
 import 'driver_auth_screen.dart';
 import 'driver_home_screen.dart';
+import 'monitoring_service.dart';
+import 'push_notification_service.dart';
+import 'supabase_config.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Supabase.initialize(
-    url: 'https://vjvvobgqzktuuvqubtvs.supabase.co',
-    publishableKey: 'sb_publishable_lCkFhMtiJvfzZldP-gSr7g_DDqOWswG',
+    url: SupabaseConfig.url,
+    publishableKey: SupabaseConfig.publishableKey,
   );
   ChatNotifier.instance.init();
 
-  runApp(const DriverApp());
+  await MonitoringService.instance.runAppGuarded(
+    () async {
+      MonitoringService.instance.bindAuthListener();
+      await PushNotificationService.instance.init();
+      runApp(const DriverApp());
+    },
+    appName: 'Laju Mitra',
+  );
 }
 
 class DriverApp extends StatelessWidget {
@@ -28,7 +38,7 @@ class DriverApp extends StatelessWidget {
       navigatorKey: ChatNotifier.instance.navigatorKey,
       scaffoldMessengerKey: ChatNotifier.instance.scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
-      title: 'Mitra Travel & Kargo',
+      title: 'Laju Mitra',
       theme: buildAppTheme(),
       home: session != null ? const DriverHomeScreen() : const DriverAuthScreen(),
     );

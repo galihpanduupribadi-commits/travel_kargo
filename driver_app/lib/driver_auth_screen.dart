@@ -1,9 +1,12 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_theme.dart';
 import 'auth_security.dart';
 import 'driver_home_screen.dart';
 import 'driver_onboarding_screen.dart';
+import 'supabase_config.dart';
 
 class DriverAuthScreen extends StatefulWidget {
   const DriverAuthScreen({super.key});
@@ -27,6 +30,41 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
   final _phoneController = TextEditingController();
 
   final _supabase = Supabase.instance.client;
+  StreamSubscription<AuthState>? _authSub;
+  bool _navigated = false;
+  bool _pendingRegistration = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSub = _supabase.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.signedIn &&
+          data.session != null &&
+          mounted &&
+          !_navigated) {
+        final role =
+            data.session?.user.userMetadata?['role']?.toString().toLowerCase();
+        if (role == 'customer') return;
+        _goToDriverDestination(fromRegistration: _pendingRegistration);
+      }
+    });
+  }
+
+  void _goToDriverDestination({required bool fromRegistration}) {
+    if (_navigated || !mounted) return;
+    _navigated = true;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => fromRegistration
+            ? const DriverOnboardingScreen(
+                initialTab: 0,
+                fromRegistration: true,
+              )
+            : const DriverHomeScreen(),
+      ),
+      (_) => false,
+    );
+  }
 
   Future<void> _submit() async {
     if (_isLogin &&
@@ -102,6 +140,7 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
         final res = await _supabase.auth.signUp(
           email: email,
           password: password,
+          emailRedirectTo: SupabaseConfig.redirectUrl,
           data: {
             'role': 'driver',
             'full_name': name,
@@ -111,29 +150,29 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
         );
 
         if (res.session == null) {
+          _pendingRegistration = true;
           if (!mounted) return;
           setState(() => _isLoading = false);
-          await _showEmailVerificationDialog(email, fromRegistration: true);
+          await _showEmailVerificationDialog(
+            email,
+            password,
+            fromRegistration: true,
+          );
           return;
         }
       }
 
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => _isLogin
-              ? const DriverHomeScreen()
-              : const DriverOnboardingScreen(
-                  initialTab: 0,
-                  fromRegistration: true,
-                ),
-        ),
-      );
+      _goToDriverDestination(fromRegistration: !_isLogin);
     } catch (e) {
       if (_isLogin && AuthSecurity.isEmailNotConfirmedError(e)) {
         if (mounted) {
           setState(() => _isLoading = false);
-          await _showEmailVerificationDialog(email, fromRegistration: false);
+          await _showEmailVerificationDialog(
+            email,
+            password,
+            fromRegistration: false,
+          );
         }
         return;
       }
@@ -151,11 +190,11 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
   }
 
   Future<void> _showEmailVerificationDialog(
-    String email, {
+    String email,
+    String password, {
     required bool fromRegistration,
   }) async {
-    final otpCtrl = TextEditingController();
-    bool verifying = false;
+    bool checking = false;
     bool resending = false;
 
     await showDialog(
@@ -163,30 +202,34 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Verifikasi Email Mitra'),
+          title: const Row(
+            children: [
+              Icon(Icons.mark_email_unread_rounded, color: AppColors.goGreen),
+              SizedBox(width: 8),
+              Expanded(child: Text('Konfirmasi Email Mitra')),
+            ],
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Kami telah mengirim tautan / kode verifikasi ke:\n$email\n\n'
-                'Buka kotak masuk (atau folder Spam) untuk mengonfirmasi email Anda. '
-                'Jika menerima kode OTP 6 digit, masukkan di bawah:',
-                style: const TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: otpCtrl,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                decoration: const InputDecoration(
-                  labelText: 'Kode OTP (6 digit)',
-                  hintText: '123456',
-                  prefixIcon: Icon(Icons.verified_user_outlined),
+                'Tautan verifikasi telah dikirim ke:\n$email',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
+              const SizedBox(height: 10),
+              const Text(
+                '1. Buka aplikasi email (Gmail) di HP Anda (cek juga folder Spam).\n'
+                '2. Klik tombol "Confirm email address".\n'
+                '3. Aplikasi Mitra akan terbuka otomatis, atau kembali ke sini lalu tekan tombol di bawah.',
+                style: TextStyle(fontSize: 12.8, height: 1.4),
+              ),
+              const SizedBox(height: 12),
               TextButton.icon(
-                onPressed: resending
+                onPressed: resending || checking
                     ? null
                     : () async {
                         setDialogState(() => resending = true);
@@ -194,6 +237,7 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                           await _supabase.auth.resend(
                             type: OtpType.signup,
                             email: email,
+                            emailRedirectTo: SupabaseConfig.redirectUrl,
                           );
                           if (!mounted) return;
                           _showMessage(
@@ -206,68 +250,59 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                             isError: true,
                           );
                         } finally {
-                          setDialogState(() => resending = false);
+                          if (ctx.mounted) {
+                            setDialogState(() => resending = false);
+                          }
                         }
                       },
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: Text(
-                  resending ? 'Mengirim ulang...' : 'Kirim Ulang Email Verifikasi',
+                  resending
+                      ? 'Mengirim ulang...'
+                      : 'Kirim Ulang Email Verifikasi',
                 ),
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: verifying
+              onPressed: checking
                   ? null
                   : () {
                       Navigator.pop(ctx);
-                      setState(() => _isLogin = true);
+                      _switchAuthMode(true);
                     },
-              child: const Text('Tutup & Masuk Nanti'),
+              child: const Text('Tutup'),
             ),
-            FilledButton(
-              onPressed: verifying
+            FilledButton.icon(
+              onPressed: checking
                   ? null
                   : () async {
-                      final code = otpCtrl.text.trim();
-                      if (code.length < 6) {
-                        _showMessage(
-                          'Masukkan 6 digit kode OTP dari email Anda.',
-                          isError: true,
-                        );
-                        return;
-                      }
-                      setDialogState(() => verifying = true);
+                      setDialogState(() => checking = true);
                       try {
-                        await _supabase.auth.verifyOTP(
-                          type: OtpType.signup,
+                        await _supabase.auth.signInWithPassword(
                           email: email,
-                          token: code,
+                          password: password,
                         );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         if (!mounted) return;
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => fromRegistration
-                                ? const DriverOnboardingScreen(
-                                    initialTab: 0,
-                                    fromRegistration: true,
-                                  )
-                                : const DriverHomeScreen(),
-                          ),
+                        _goToDriverDestination(
+                          fromRegistration: fromRegistration,
                         );
                       } catch (e) {
-                        setDialogState(() => verifying = false);
+                        if (ctx.mounted) setDialogState(() => checking = false);
                         if (!mounted) return;
                         _showMessage(
-                          'Kode OTP tidak valid atau kedaluwarsa: ${AuthSecurity.friendlyAuthError(e)}',
+                          AuthSecurity.isEmailNotConfirmedError(e)
+                              ? 'Email belum dikonfirmasi. Klik "Confirm email address" di inbox Gmail Anda dulu ya.'
+                              : AuthSecurity.friendlyAuthError(e),
                           isError: true,
                         );
                       }
                     },
-              child: Text(verifying ? 'Memverifikasi...' : 'Verifikasi OTP'),
+              icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+              label: Text(checking ? 'Memeriksa...' : 'Sudah Konfirmasi'),
             ),
           ],
         ),
@@ -319,7 +354,10 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                       }
                       setDialogState(() => sending = true);
                       try {
-                        await _supabase.auth.resetPasswordForEmail(email);
+                        await _supabase.auth.resetPasswordForEmail(
+                          email,
+                          redirectTo: SupabaseConfig.redirectUrl,
+                        );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         if (!mounted) return;
@@ -343,6 +381,30 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
     );
   }
 
+  Future<void> _signInWithSocial(OAuthProvider provider, String label) async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      await _supabase.auth.signInWithOAuth(
+        provider,
+        redirectTo: SupabaseConfig.redirectUrl,
+        authScreenLaunchMode: kIsWeb
+            ? LaunchMode.platformDefault
+            : LaunchMode.externalApplication,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final lower = e.toString().toLowerCase();
+      final msg = lower.contains('provider is not enabled') ||
+              lower.contains('unsupported provider')
+          ? 'Login $label belum diaktifkan di Supabase Dashboard (Authentication → Providers → $label).'
+          : 'Gagal masuk dengan $label: ${AuthSecurity.friendlyAuthError(e)}';
+      _showMessage(msg, isError: true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   void _showMessage(String msg, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -353,8 +415,23 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
     );
   }
 
+  void _switchAuthMode(bool toLogin) {
+    if (_isLogin == toLogin) return;
+    _emailController.clear();
+    _passwordController.clear();
+    _confirmPasswordController.clear();
+    _nameController.clear();
+    _phoneController.clear();
+    setState(() {
+      _isLogin = toLogin;
+      _obscurePassword = true;
+      _obscureConfirmPassword = true;
+    });
+  }
+
   @override
   void dispose() {
+    _authSub?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -419,22 +496,24 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                       child: Column(
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(16),
+                            width: 78,
+                            height: 78,
                             decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(24),
+                              borderRadius: BorderRadius.circular(22),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.22),
+                                  color: Colors.black.withValues(alpha: 0.25),
                                   blurRadius: 20,
                                   offset: const Offset(0, 8),
                                 ),
                               ],
                             ),
-                            child: const Icon(
-                              Icons.local_shipping_rounded,
-                              size: 38,
-                              color: AppColors.goGreen,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(22),
+                              child: Image.asset(
+                                'assets/images/logo_laju_mitra.png',
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -473,7 +552,7 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            'Mitra Travel & Kargo',
+                            'Laju Mitra',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 26,
@@ -525,7 +604,7 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                             children: [
                               Expanded(
                                 child: GestureDetector(
-                                  onTap: () => setState(() => _isLogin = true),
+                                  onTap: () => _switchAuthMode(true),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 220),
                                     padding: const EdgeInsets.symmetric(
@@ -563,7 +642,7 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                               ),
                               Expanded(
                                 child: GestureDetector(
-                                  onTap: () => setState(() => _isLogin = false),
+                                  onTap: () => _switchAuthMode(false),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 220),
                                     padding: const EdgeInsets.symmetric(
@@ -752,6 +831,102 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Divider(color: AppColors.cardBorder),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                'atau lanjutkan dengan',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Expanded(
+                              child: Divider(color: AppColors.cardBorder),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.textPrimary,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                                onPressed: _isLoading
+                                    ? null
+                                    : () => _signInWithSocial(
+                                          OAuthProvider.google,
+                                          'Google',
+                                        ),
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      'G',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFFDB4437),
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Google',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.textPrimary,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                                onPressed: _isLoading
+                                    ? null
+                                    : () => _signInWithSocial(
+                                          OAuthProvider.facebook,
+                                          'Facebook',
+                                        ),
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.facebook_rounded,
+                                      size: 20,
+                                      color: Color(0xFF1877F2),
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Facebook',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

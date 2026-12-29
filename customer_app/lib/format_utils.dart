@@ -287,7 +287,7 @@ String buildWhatsAppStatusUrl({
   String? deliveryOtp,
 }) {
   final msg = StringBuffer()
-    ..writeln('*Update Pengiriman Travel & Kargo*')
+    ..writeln('*Update Pengiriman Laju*')
     ..writeln('Order: #$orderShortId')
     ..writeln('Rute: $route')
     ..writeln('Status: *$statusLabel*')
