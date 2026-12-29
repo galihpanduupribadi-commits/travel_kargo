@@ -75,7 +75,7 @@ class _ShippingLabelScreenState extends State<ShippingLabelScreen> {
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
                           pw.Text(
-                            'TRAVEL & KARGO',
+                            'LAJU',
                             style: pw.TextStyle(
                               fontSize: 13,
                               fontWeight: pw.FontWeight.bold,
@@ -407,7 +407,7 @@ class _ShippingLabelScreenState extends State<ShippingLabelScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'TRAVEL & KARGO',
+                              'LAJU',
                               style: TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 15,

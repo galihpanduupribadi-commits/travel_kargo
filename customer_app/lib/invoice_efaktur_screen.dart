@@ -103,7 +103,7 @@ class _InvoiceEfakturScreenState extends State<InvoiceEfakturScreen> {
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       pw.Text(
-                        'PT TRAVEL & KARGO NUSANTARA',
+                        'PT LAJU NUSANTARA',
                         style: pw.TextStyle(
                           fontSize: 16,
                           fontWeight: pw.FontWeight.bold,
@@ -336,7 +336,7 @@ class _InvoiceEfakturScreenState extends State<InvoiceEfakturScreen> {
                 children: [
                   pw.Expanded(
                     child: pw.Text(
-                      'Dokumen ini diterbitkan secara elektronik oleh sistem Travel & Kargo dan sah sebagai bukti penagihan serta lampiran e-Faktur Pajak.',
+                      'Dokumen ini diterbitkan secara elektronik oleh sistem Laju dan sah sebagai bukti penagihan serta lampiran e-Faktur Pajak.',
                       style: const pw.TextStyle(
                         fontSize: 8.5,
                         color: PdfColors.grey700,

@@ -29,7 +29,7 @@ class DriverApp extends StatelessWidget {
       navigatorKey: ChatNotifier.instance.navigatorKey,
       scaffoldMessengerKey: ChatNotifier.instance.scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
-      title: 'Mitra Travel & Kargo',
+      title: 'Laju Mitra',
       theme: buildAppTheme(),
       home: session != null ? const DriverHomeScreen() : const DriverAuthScreen(),
     );

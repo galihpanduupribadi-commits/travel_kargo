@@ -35,7 +35,7 @@ class CustomerApp extends StatelessWidget {
       navigatorKey: ChatNotifier.instance.navigatorKey,
       scaffoldMessengerKey: ChatNotifier.instance.scaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
-      title: 'Travel & Kargo',
+      title: 'Laju',
       theme: buildAppTheme(),
       home: hasPublicTrack
           ? OrderTrackingScreen.fromQueryParams(queryParams)

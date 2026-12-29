@@ -704,7 +704,7 @@ class _DriverComplianceGrowthScreenState
                       onPressed: () {
                         setState(() => _referredCount++);
                         final msg = Uri.encodeComponent(
-                          'Gabung jadi Mitra Travel & Kargo pakai kode referral saya $_referralCode dan dapatkan bonus daftar pertama!',
+                          'Gabung jadi Mitra Laju pakai kode referral saya $_referralCode dan dapatkan bonus daftar pertama!',
                         );
                         launchUrl(
                           Uri.parse('https://wa.me/?text=$msg'),

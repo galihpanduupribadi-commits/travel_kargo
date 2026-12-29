@@ -112,7 +112,7 @@ class _ServiceReturnScreenState extends State<ServiceReturnScreen>
     {
       'from': 'cs',
       'text':
-          'Halo! Selamat datang di Layanan Bantuan Travel & Kargo. Ada kendala pesanan, pengajuan refund, atau barang tertinggal (Lost & Found)?',
+          'Halo! Selamat datang di Layanan Bantuan Laju. Ada kendala pesanan, pengajuan refund, atau barang tertinggal (Lost & Found)?',
       'time': 'Sekarang',
     },
   ];
@@ -983,7 +983,7 @@ class _ServiceReturnScreenState extends State<ServiceReturnScreen>
                       ? '-'
                       : _lfOrderCtrl.text.trim();
                   _openWhatsApp(
-                    'Halo Tim Lost & Found Travel & Kargo!\n'
+                    'Halo Tim Lost & Found Laju!\n'
                     'Order/Armada: $ref\n'
                     'Barang Tertinggal: $item\n'
                     'Perkiraan Posisi: ${_lfSpotCtrl.text.trim()}\n'
@@ -1078,7 +1078,7 @@ class _ServiceReturnScreenState extends State<ServiceReturnScreen>
                     backgroundColor: const Color(0xFF16A34A),
                   ),
                   onPressed: () => _openWhatsApp(
-                    'Halo CS Travel & Kargo, saya butuh bantuan terkait pesanan saya.',
+                    'Halo CS Laju, saya butuh bantuan terkait pesanan saya.',
                   ),
                   icon: const Icon(Icons.support_agent_rounded, size: 18),
                   label: const Text('Chat WhatsApp CS 24 Jam'),

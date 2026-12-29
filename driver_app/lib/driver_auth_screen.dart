@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_theme.dart';
@@ -380,6 +381,30 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
     );
   }
 
+  Future<void> _signInWithSocial(OAuthProvider provider, String label) async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    try {
+      await _supabase.auth.signInWithOAuth(
+        provider,
+        redirectTo: SupabaseConfig.redirectUrl,
+        authScreenLaunchMode: kIsWeb
+            ? LaunchMode.platformDefault
+            : LaunchMode.externalApplication,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final lower = e.toString().toLowerCase();
+      final msg = lower.contains('provider is not enabled') ||
+              lower.contains('unsupported provider')
+          ? 'Login $label belum diaktifkan di Supabase Dashboard (Authentication → Providers → $label).'
+          : 'Gagal masuk dengan $label: ${AuthSecurity.friendlyAuthError(e)}';
+      _showMessage(msg, isError: true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   void _showMessage(String msg, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -471,22 +496,24 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                       child: Column(
                         children: [
                           Container(
-                            padding: const EdgeInsets.all(16),
+                            width: 78,
+                            height: 78,
                             decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(24),
+                              borderRadius: BorderRadius.circular(22),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.22),
+                                  color: Colors.black.withValues(alpha: 0.25),
                                   blurRadius: 20,
                                   offset: const Offset(0, 8),
                                 ),
                               ],
                             ),
-                            child: const Icon(
-                              Icons.local_shipping_rounded,
-                              size: 38,
-                              color: AppColors.goGreen,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(22),
+                              child: Image.asset(
+                                'assets/images/logo_laju_mitra.png',
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -525,7 +552,7 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            'Mitra Travel & Kargo',
+                            'Laju Mitra',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 26,
@@ -804,6 +831,102 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Divider(color: AppColors.cardBorder),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                'atau lanjutkan dengan',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Expanded(
+                              child: Divider(color: AppColors.cardBorder),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.textPrimary,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                                onPressed: _isLoading
+                                    ? null
+                                    : () => _signInWithSocial(
+                                          OAuthProvider.google,
+                                          'Google',
+                                        ),
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      'G',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFFDB4437),
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Google',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.textPrimary,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                ),
+                                onPressed: _isLoading
+                                    ? null
+                                    : () => _signInWithSocial(
+                                          OAuthProvider.facebook,
+                                          'Facebook',
+                                        ),
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.facebook_rounded,
+                                      size: 20,
+                                      color: Color(0xFF1877F2),
+                                    ),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Facebook',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

@@ -6,11 +6,11 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: Text('Travel & Kargo'),
+          body: Text('Laju'),
         ),
       ),
     );
 
-    expect(find.text('Travel & Kargo'), findsOneWidget);
+    expect(find.text('Laju'), findsOneWidget);
   });
 }

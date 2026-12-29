@@ -1,34 +1,34 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  // Signature Gojek / GoPartner Futuristic Palette
-  static const Color goGreen = Color(0xFF00AA13);
-  static const Color goGreenDark = Color(0xFF00810F);
-  static const Color goGreenDeep = Color(0xFF072E1C);
-  static const Color goGreenGlow = Color(0xFF00E05E);
-  static const Color goGreenSoft = Color(0xFFE7F8EC);
+  // Signature Laju Mitra Deep Navy & Royal Blue Palette
+  static const Color goGreen = Color(0xFF1E4DD8);
+  static const Color goGreenDark = Color(0xFF1438B8);
+  static const Color goGreenDeep = Color(0xFF0E1D45);
+  static const Color goGreenGlow = Color(0xFF60A5FA);
+  static const Color goGreenSoft = Color(0xFFEBF2FF);
 
-  // Secondary GoPay / Super-App Accents
-  static const Color goBlue = Color(0xFF00AED6);
-  static const Color goBlueDark = Color(0xFF007B9E);
-  static const Color goBlueSoft = Color(0xFFE6F7FB);
+  // Secondary Accents
+  static const Color goBlue = Color(0xFF2563EB);
+  static const Color goBlueDark = Color(0xFF1E3A8A);
+  static const Color goBlueSoft = Color(0xFFEFF6FF);
 
-  static const Color goOrange = Color(0xFFF97316);
-  static const Color goOrangeSoft = Color(0xFFFFF3E6);
+  static const Color goOrange = Color(0xFFF59E0B);
+  static const Color goOrangeSoft = Color(0xFFFFF4D6);
 
-  static const Color goPurple = Color(0xFF6D28D9);
-  static const Color goPurpleSoft = Color(0xFFF3EEFF);
+  static const Color goPurple = Color(0xFF4F46E5);
+  static const Color goPurpleSoft = Color(0xFFEEF2FF);
 
   static const Color danger = Color(0xFFE11D48);
   static const Color dangerSoft = Color(0xFFFFF1F2);
 
-  // Clean Futuristic Surfaces & Typography
-  static const Color surfaceBg = Color(0xFFF4F7F6);
-  static const Color inputFill = Color(0xFFF3F6F5);
-  static const Color cardBorder = Color(0xFFE6ECEA);
-  static const Color textPrimary = Color(0xFF101820);
-  static const Color textSecondary = Color(0xFF60707D);
-  static const Color darkInk = Color(0xFF0D1F18);
+  // Clean Surfaces & Typography
+  static const Color surfaceBg = Color(0xFFF4F7FC);
+  static const Color inputFill = Color(0xFFF5F8FE);
+  static const Color cardBorder = Color(0xFFE2E8F5);
+  static const Color textPrimary = Color(0xFF0F172A);
+  static const Color textSecondary = Color(0xFF5B6B82);
+  static const Color darkInk = Color(0xFF0B1528);
 }
 
 const _fontFamily = 'Plus Jakarta Sans';
@@ -169,7 +169,7 @@ ThemeData buildAppTheme() {
             return AppColors.goGreenDark;
           }
           if (states.contains(WidgetState.hovered)) {
-            return const Color(0xFF00BD16);
+            return const Color(0xFF2B62F6);
           }
           return AppColors.goGreen;
         }),
