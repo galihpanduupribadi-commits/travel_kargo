@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_theme.dart';
@@ -31,6 +32,39 @@ class _AuthScreenState extends State<AuthScreen> {
   final _npwpController = TextEditingController();
 
   final _supabase = Supabase.instance.client;
+  StreamSubscription<AuthState>? _authSub;
+  bool _navigated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSub = _supabase.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.signedIn &&
+          data.session != null &&
+          mounted &&
+          !_navigated) {
+        final role =
+            data.session?.user.userMetadata?['role']?.toString().toLowerCase();
+        if (role == 'driver') return;
+        _goToCustomerHome(data.session?.user);
+      }
+    });
+  }
+
+  void _goToCustomerHome(User? user) {
+    if (_navigated || !mounted) return;
+    _navigated = true;
+    CorporateB2BState.instance.syncFromUser(user ?? _supabase.auth.currentUser);
+    final isCorp = CorporateB2BState.instance.isCorporateAccount;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => isCorp
+            ? const CorporateB2BScreen(isStandalonePortal: true)
+            : const HomeScreen(),
+      ),
+      (_) => false,
+    );
+  }
 
   Future<void> _submit() async {
     if (_isLogin &&
@@ -133,7 +167,7 @@ class _AuthScreenState extends State<AuthScreen> {
         if (res.session == null) {
           if (!mounted) return;
           setState(() => _isLoading = false);
-          await _showEmailVerificationDialog(email);
+          await _showEmailVerificationDialog(email, password);
           return;
         }
       }
@@ -153,19 +187,12 @@ class _AuthScreenState extends State<AuthScreen> {
       }
 
       if (!mounted) return;
-      final isCorp = CorporateB2BState.instance.isCorporateAccount;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => isCorp
-              ? const CorporateB2BScreen(isStandalonePortal: true)
-              : const HomeScreen(),
-        ),
-      );
+      _goToCustomerHome(signedInUser);
     } catch (e) {
       if (_isLogin && AuthSecurity.isEmailNotConfirmedError(e)) {
         if (mounted) {
           setState(() => _isLoading = false);
-          await _showEmailVerificationDialog(email);
+          await _showEmailVerificationDialog(email, password);
         }
         return;
       }
@@ -182,9 +209,11 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  Future<void> _showEmailVerificationDialog(String email) async {
-    final otpCtrl = TextEditingController();
-    bool verifying = false;
+  Future<void> _showEmailVerificationDialog(
+    String email,
+    String password,
+  ) async {
+    bool checking = false;
     bool resending = false;
 
     await showDialog(
@@ -192,30 +221,34 @@ class _AuthScreenState extends State<AuthScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Verifikasi Email Anda'),
+          title: const Row(
+            children: [
+              Icon(Icons.mark_email_unread_rounded, color: AppColors.goGreen),
+              SizedBox(width: 8),
+              Expanded(child: Text('Konfirmasi Email Anda')),
+            ],
+          ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Kami telah mengirim tautan / kode verifikasi ke:\n$email\n\n'
-                'Buka kotak masuk (atau folder Spam) untuk mengonfirmasi email Anda. '
-                'Jika menerima kode OTP 6 digit, masukkan di bawah:',
-                style: const TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: otpCtrl,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                decoration: const InputDecoration(
-                  labelText: 'Kode OTP (6 digit)',
-                  hintText: '123456',
-                  prefixIcon: Icon(Icons.verified_user_outlined),
+                'Tautan verifikasi telah dikirim ke:\n$email',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
+              const SizedBox(height: 10),
+              const Text(
+                '1. Buka aplikasi email (Gmail) di HP Anda (cek juga folder Spam).\n'
+                '2. Klik tombol "Confirm email address".\n'
+                '3. Aplikasi akan terbuka otomatis, atau kembali ke sini lalu tekan tombol di bawah.',
+                style: TextStyle(fontSize: 12.8, height: 1.4),
+              ),
+              const SizedBox(height: 12),
               TextButton.icon(
-                onPressed: resending
+                onPressed: resending || checking
                     ? null
                     : () async {
                         setDialogState(() => resending = true);
@@ -223,6 +256,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           await _supabase.auth.resend(
                             type: OtpType.signup,
                             email: email,
+                            emailRedirectTo: SupabaseConfig.redirectUrl,
                           );
                           if (!mounted) return;
                           _showMessage(
@@ -235,72 +269,57 @@ class _AuthScreenState extends State<AuthScreen> {
                             isError: true,
                           );
                         } finally {
-                          setDialogState(() => resending = false);
+                          if (ctx.mounted) {
+                            setDialogState(() => resending = false);
+                          }
                         }
                       },
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: Text(
-                  resending ? 'Mengirim ulang...' : 'Kirim Ulang Email Verifikasi',
+                  resending
+                      ? 'Mengirim ulang...'
+                      : 'Kirim Ulang Email Verifikasi',
                 ),
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: verifying
+              onPressed: checking
                   ? null
                   : () {
                       Navigator.pop(ctx);
-                      setState(() => _isLogin = true);
+                      _switchAuthMode(true);
                     },
-              child: const Text('Tutup & Masuk Nanti'),
+              child: const Text('Tutup'),
             ),
-            FilledButton(
-              onPressed: verifying
+            FilledButton.icon(
+              onPressed: checking
                   ? null
                   : () async {
-                      final code = otpCtrl.text.trim();
-                      if (code.length < 6) {
-                        _showMessage(
-                          'Masukkan 6 digit kode OTP dari email Anda.',
-                          isError: true,
-                        );
-                        return;
-                      }
-                      setDialogState(() => verifying = true);
+                      setDialogState(() => checking = true);
                       try {
-                        final res = await _supabase.auth.verifyOTP(
-                          type: OtpType.signup,
+                        final res = await _supabase.auth.signInWithPassword(
                           email: email,
-                          token: code,
+                          password: password,
                         );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         if (!mounted) return;
-                        CorporateB2BState.instance.syncFromUser(
-                          res.user ?? _supabase.auth.currentUser,
-                        );
-                        final isCorp =
-                            CorporateB2BState.instance.isCorporateAccount;
-                        Navigator.of(context).pushReplacement(
-                          MaterialPageRoute(
-                            builder: (_) => isCorp
-                                ? const CorporateB2BScreen(
-                                    isStandalonePortal: true,
-                                  )
-                                : const HomeScreen(),
-                          ),
-                        );
+                        _goToCustomerHome(res.user);
                       } catch (e) {
-                        setDialogState(() => verifying = false);
+                        if (ctx.mounted) setDialogState(() => checking = false);
                         if (!mounted) return;
                         _showMessage(
-                          'Kode OTP tidak valid atau kedaluwarsa: ${AuthSecurity.friendlyAuthError(e)}',
+                          AuthSecurity.isEmailNotConfirmedError(e)
+                              ? 'Email belum dikonfirmasi. Klik "Confirm email address" di inbox Gmail Anda dulu ya.'
+                              : AuthSecurity.friendlyAuthError(e),
                           isError: true,
                         );
                       }
                     },
-              child: Text(verifying ? 'Memverifikasi...' : 'Verifikasi OTP'),
+              icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+              label: Text(checking ? 'Memeriksa...' : 'Sudah Konfirmasi'),
             ),
           ],
         ),
@@ -389,8 +408,25 @@ class _AuthScreenState extends State<AuthScreen> {
     );
   }
 
+  void _switchAuthMode(bool toLogin) {
+    if (_isLogin == toLogin) return;
+    _emailController.clear();
+    _passwordController.clear();
+    _confirmPasswordController.clear();
+    _nameController.clear();
+    _phoneController.clear();
+    _companyController.clear();
+    _npwpController.clear();
+    setState(() {
+      _isLogin = toLogin;
+      _obscurePassword = true;
+      _obscureConfirmPassword = true;
+    });
+  }
+
   @override
   void dispose() {
+    _authSub?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -634,7 +670,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             children: [
                               Expanded(
                                 child: GestureDetector(
-                                  onTap: () => setState(() => _isLogin = true),
+                                  onTap: () => _switchAuthMode(true),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 220),
                                     padding: const EdgeInsets.symmetric(
@@ -672,7 +708,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                               Expanded(
                                 child: GestureDetector(
-                                  onTap: () => setState(() => _isLogin = false),
+                                  onTap: () => _switchAuthMode(false),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 220),
                                     padding: const EdgeInsets.symmetric(

@@ -25,7 +25,7 @@ class SupabaseConfig {
   static String? get redirectUrl {
     if (_envRedirectUrl.isNotEmpty) return _envRedirectUrl;
     if (kIsWeb) return Uri.base.origin;
-    return null;
+    return 'travelkargo-driver://auth-callback';
   }
 
   /// Normalisasi nomor HP Indonesia (08xx -> +628xx) untuk Supabase Phone OTP (E.164).
