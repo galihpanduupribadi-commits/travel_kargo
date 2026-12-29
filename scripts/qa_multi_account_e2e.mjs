@@ -209,6 +209,11 @@ async function run() {
     // -----------------------------------------------------------------------
     // 7. Driver Ajukan Top-Up Rp 200.000 -> Admin Approve Atomik
     // -----------------------------------------------------------------------
+    const walletBeforeRes = await req(`${SUPABASE_URL}/rest/v1/driver_wallets?driver_id=eq.${driver.id}&select=available_balance`, {
+      headers: authHeaders(driver.token),
+    });
+    const balanceBefore = Number(walletBeforeRes.json?.[0]?.available_balance ?? 0);
+
     const topupRes = await req(`${SUPABASE_URL}/rest/v1/topup_requests`, {
       method: 'POST',
       headers: authHeaders(driver.token, { Prefer: 'return=representation' }),
@@ -227,11 +232,12 @@ async function run() {
       headers: authHeaders(admin.token),
       body: JSON.stringify({ p_topup_id: cleanup.topupId, p_approve: true, p_admin_note: 'QA Auto Approve' }),
     });
+    const balanceAfter = Number(approveRes.json?.available_balance ?? -1);
     logResult(
       7,
-      'Top-Up Mitra & Admin Approve atomik (saldo Rp 200.000)',
-      approveRes.ok && Number(approveRes.json?.available_balance) === 200000,
-      `balance=${approveRes.json?.available_balance ?? approveRes.text}`
+      'Top-Up Mitra & Admin Approve atomik (+Rp 200.000)',
+      approveRes.ok && balanceAfter === balanceBefore + 200000,
+      `before=${balanceBefore}, after=${balanceAfter}`
     );
 
     // -----------------------------------------------------------------------
@@ -406,7 +412,9 @@ async function run() {
       15,
       'Edge Function process-withdrawal (sukses 50rb & tolak saldo kurang)',
       wdOkRes.ok && !wdOverRes.ok,
-      `ok_balance=${wdOkRes.json?.available_balance ?? wdOkRes.status}, over_status=${wdOverRes.status}`
+      wdOkRes.ok
+        ? `ok_balance=${wdOkRes.json?.available_balance}, over_status=${wdOverRes.status}`
+        : `ERR ${wdOkRes.status}: ${wdOkRes.text} | over_status=${wdOverRes.status}`
     );
   } finally {
     console.log('\n--- Membersihkan semua akun & data uji QA ---');
