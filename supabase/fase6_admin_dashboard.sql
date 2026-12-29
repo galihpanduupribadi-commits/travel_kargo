@@ -74,7 +74,9 @@ SECURITY DEFINER
 AS $$
 DECLARE
   v_req record;
-  v_new_balance numeric;
+  v_before_balance numeric := 0;
+  v_after_trigger_balance numeric := 0;
+  v_new_balance numeric := 0;
 BEGIN
   IF NOT public.is_admin() THEN
     RAISE EXCEPTION 'Akses ditolak: akun Anda bukan admin terdaftar.';
@@ -95,25 +97,45 @@ BEGIN
   END IF;
 
   IF p_approve THEN
+    -- Pastikan baris dompet ada dan catat saldo sebelum update status
+    INSERT INTO public.driver_wallets (driver_id, available_balance, held_balance, rating_avg, cancel_count)
+    VALUES (v_req.driver_id, 0, 0, 5.0, 0)
+    ON CONFLICT (driver_id) DO NOTHING;
+
+    SELECT COALESCE(available_balance, 0)
+    INTO v_before_balance
+    FROM public.driver_wallets
+    WHERE driver_id = v_req.driver_id
+    FOR UPDATE;
+
     UPDATE public.topup_requests
     SET status = 'approved'
     WHERE id = p_topup_id;
 
-    INSERT INTO public.driver_wallets (driver_id, available_balance, held_balance, rating_avg, cancel_count)
-    VALUES (v_req.driver_id, v_req.amount, 0, 5.0, 0)
-    ON CONFLICT (driver_id) DO UPDATE
-    SET available_balance = COALESCE(public.driver_wallets.available_balance, 0) + v_req.amount
-    RETURNING available_balance INTO v_new_balance;
+    -- Cek apakah trigger lama di topup_requests sudah otomatis mengkredit saldo (cegah double-credit 2x!)
+    SELECT COALESCE(available_balance, 0)
+    INTO v_after_trigger_balance
+    FROM public.driver_wallets
+    WHERE driver_id = v_req.driver_id;
 
-    INSERT INTO public.wallet_transactions (driver_id, amount, type, description)
-    VALUES (
-      v_req.driver_id,
-      v_req.amount,
-      'topup',
-      'Top-Up disetujui admin' ||
-      CASE WHEN COALESCE(trim(v_req.reference_note), '') <> '' THEN ' • ' || trim(v_req.reference_note) ELSE '' END ||
-      CASE WHEN COALESCE(trim(p_admin_note), '') <> '' THEN ' (' || trim(p_admin_note) || ')' ELSE '' END
-    );
+    IF v_after_trigger_balance < (v_before_balance + v_req.amount) THEN
+      UPDATE public.driver_wallets
+      SET available_balance = v_before_balance + v_req.amount
+      WHERE driver_id = v_req.driver_id
+      RETURNING available_balance INTO v_new_balance;
+
+      INSERT INTO public.wallet_transactions (driver_id, amount, type, description)
+      VALUES (
+        v_req.driver_id,
+        v_req.amount,
+        'topup',
+        'Top-Up disetujui admin' ||
+        CASE WHEN COALESCE(trim(v_req.reference_note), '') <> '' THEN ' • ' || trim(v_req.reference_note) ELSE '' END ||
+        CASE WHEN COALESCE(trim(p_admin_note), '') <> '' THEN ' (' || trim(p_admin_note) || ')' ELSE '' END
+      );
+    ELSE
+      v_new_balance := v_after_trigger_balance;
+    END IF;
 
     RETURN jsonb_build_object(
       'status', 'approved',
