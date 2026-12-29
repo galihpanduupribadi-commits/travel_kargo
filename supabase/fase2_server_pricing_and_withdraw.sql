@@ -69,6 +69,13 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.server_calculate_trip_price(uuid, text, integer, numeric) TO authenticated;
 
+-- Pastikan CHECK constraint wallet_transactions.type mengizinkan 'withdraw'
+ALTER TABLE public.wallet_transactions
+  DROP CONSTRAINT IF EXISTS wallet_transactions_type_check;
+ALTER TABLE public.wallet_transactions
+  ADD CONSTRAINT wallet_transactions_type_check
+  CHECK (type IN ('topup', 'commission', 'withdraw', 'withdrawal', 'penalty', 'refund', 'hold', 'release', 'deduct', 'payout', 'adjustment'));
+
 -- 2. Penarikan saldo atomik di sisi server (pakai FOR UPDATE lock untuk cegah double-withdraw)
 CREATE OR REPLACE FUNCTION public.server_request_withdrawal(
   p_amount numeric,
