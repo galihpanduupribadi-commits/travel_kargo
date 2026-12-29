@@ -23,9 +23,10 @@ const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const ADMIN_WEB = 'https://muddy-river-c322.galihpanduupribadi.workers.dev';
 const LEGAL_WEB = 'https://nameless-tree-954d.galihpanduupribadi.workers.dev';
 
-const TOTAL_DRIVERS = 10;
-const TOTAL_CUSTOMERS = 90;
-const TOTAL_USERS = TOTAL_DRIVERS + TOTAL_CUSTOMERS; // 100 users
+const TOTAL_DRIVERS = 5;
+const TOTAL_CUSTOMERS = 20;
+const TOTAL_USERS = TOTAL_DRIVERS + TOTAL_CUSTOMERS; // 25 sesi nyata (aman dari batas 30 login/menit per-IP Supabase Auth), menembakkan 100 request paralel!
+const CONCURRENT_LOAD = 100;
 
 if (!SERVICE_ROLE_KEY) {
   console.error('\n[ERROR] SUPABASE_SERVICE_ROLE_KEY belum diisi!');
@@ -153,12 +154,12 @@ async function run() {
 
     const allUsers = [...drivers, ...customers];
     record(
-      'A. Provision & Login 100 User (batch 10)',
+      `A. Provision & Login ${TOTAL_USERS} Akun Nyata (aman batas IP Auth)`,
       allUsers.length === TOTAL_USERS && authFailures === 0,
       `aktif=${allUsers.length}/${TOTAL_USERS}, gagal=${authFailures} | login ${stats(loginLatencies)}`
     );
 
-    if (drivers.length < 2 || customers.length < 25) {
+    if (drivers.length < 2 || customers.length < 20) {
       throw new Error('Jumlah akun aktif tidak cukup untuk melanjutkan stress test.');
     }
 
@@ -214,10 +215,11 @@ async function run() {
     if (tripId) tripIds.push(tripId);
 
     // -----------------------------------------------------------------------
-    // B. 100 Concurrent Read: Semua 100 User Baca Katalog Jadwal Serentak
+    // B. 100 Concurrent Read: 100 Request Baca Katalog Jadwal Serentak
     // -----------------------------------------------------------------------
+    const readPool = Array.from({ length: CONCURRENT_LOAD }, (_, i) => allUsers[i % allUsers.length]);
     const readRes = await Promise.all(
-      allUsers.map((u) =>
+      readPool.map((u) =>
         req(`${SUPABASE_URL}/rest/v1/trips?status=eq.scheduled&select=id,origin_city,dest_city,available_seats,price_per_seat&limit=20`, {
           headers: authHeaders(u.token),
         })
@@ -225,16 +227,16 @@ async function run() {
     );
     const readOk = readRes.filter((r) => r.ok).length;
     record(
-      'B. 100 User Baca Katalog Jadwal Serentak',
-      readOk === allUsers.length,
-      `sukses=${readOk}/${allUsers.length} | ${stats(readRes.map((r) => r.ms))}`
+      'B. 100 Request Baca Katalog Jadwal Serentak',
+      readOk === CONCURRENT_LOAD,
+      `sukses=${readOk}/${CONCURRENT_LOAD} | ${stats(readRes.map((r) => r.ms))}`
     );
 
     // -----------------------------------------------------------------------
     // C. 100 Concurrent Edge Function `calculate-price`
     // -----------------------------------------------------------------------
     const calcRes = await Promise.all(
-      allUsers.map((u) =>
+      readPool.map((u) =>
         req(`${SUPABASE_URL}/functions/v1/calculate-price`, {
           method: 'POST',
           headers: authHeaders(u.token),
@@ -247,7 +249,7 @@ async function run() {
     record(
       'C. 100 Request Serentak Edge Function calculate-price',
       calcOk >= 95 && calc5xx === 0,
-      `sukses=${calcOk}/${allUsers.length}, 5xx=${calc5xx} | ${stats(calcRes.map((r) => r.ms))}`
+      `sukses=${calcOk}/${CONCURRENT_LOAD}, 5xx=${calc5xx} | ${stats(calcRes.map((r) => r.ms))}`
     );
 
     // -----------------------------------------------------------------------
