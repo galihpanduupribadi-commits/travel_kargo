@@ -4,13 +4,14 @@ import 'app_theme.dart';
 import 'chat_notifier.dart';
 import 'driver_auth_screen.dart';
 import 'driver_home_screen.dart';
+import 'supabase_config.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Supabase.initialize(
-    url: 'https://vjvvobgqzktuuvqubtvs.supabase.co',
-    publishableKey: 'sb_publishable_lCkFhMtiJvfzZldP-gSr7g_DDqOWswG',
+    url: SupabaseConfig.url,
+    publishableKey: SupabaseConfig.publishableKey,
   );
   ChatNotifier.instance.init();
 

@@ -4,6 +4,7 @@ import 'app_theme.dart';
 import 'auth_security.dart';
 import 'corporate_b2b_screen.dart';
 import 'home_screen.dart';
+import 'supabase_config.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -116,6 +117,7 @@ class _AuthScreenState extends State<AuthScreen> {
         final res = await _supabase.auth.signUp(
           email: email,
           password: password,
+          emailRedirectTo: SupabaseConfig.redirectUrl,
           data: {
             'role': 'customer',
             'account_type': _isCorporate ? 'corporate' : 'individual',
@@ -350,7 +352,10 @@ class _AuthScreenState extends State<AuthScreen> {
                       }
                       setDialogState(() => sending = true);
                       try {
-                        await _supabase.auth.resetPasswordForEmail(email);
+                        await _supabase.auth.resetPasswordForEmail(
+                          email,
+                          redirectTo: SupabaseConfig.redirectUrl,
+                        );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         if (!mounted) return;

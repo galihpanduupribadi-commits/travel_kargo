@@ -172,7 +172,7 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
       try {
         final path =
             '$uid/chat_${DateTime.now().millisecondsSinceEpoch}_${picked.name}';
-        await _supabase.storage.from('stnk_documents').uploadBinary(
+        await _supabase.storage.from('order_proofs').uploadBinary(
               path,
               bytes,
               fileOptions: const FileOptions(
@@ -180,7 +180,9 @@ class _OrderChatScreenState extends State<OrderChatScreen> {
                 upsert: false,
               ),
             );
-        final url = _supabase.storage.from('stnk_documents').getPublicUrl(path);
+        final url = await _supabase.storage
+            .from('order_proofs')
+            .createSignedUrl(path, 604800);
         messageText = '[Foto Bukti] $url';
       } catch (_) {}
 

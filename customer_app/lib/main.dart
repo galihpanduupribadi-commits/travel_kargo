@@ -6,13 +6,14 @@ import 'chat_notifier.dart';
 import 'corporate_b2b_screen.dart';
 import 'home_screen.dart';
 import 'order_tracking_screen.dart';
+import 'supabase_config.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Supabase.initialize(
-    url: 'https://vjvvobgqzktuuvqubtvs.supabase.co',
-    publishableKey: 'sb_publishable_lCkFhMtiJvfzZldP-gSr7g_DDqOWswG',
+    url: SupabaseConfig.url,
+    publishableKey: SupabaseConfig.publishableKey,
   );
   ChatNotifier.instance.init();
 

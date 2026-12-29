@@ -139,6 +139,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
               o['vehicle_type'] ??= veh['vehicle_type'];
             }
             final did = trip['driver_id']?.toString() ?? '';
+            if (did.isNotEmpty) o['driver_id'] ??= did;
             final driver = driverMap[did];
             if (driver != null) {
               o['driver_name'] ??= driver['full_name'];
@@ -148,6 +149,25 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
         }
       } catch (_) {}
     }
+
+    try {
+      final ratingsRes = await _supabase
+          .from('order_ratings')
+          .select('order_id, rating, review, tags, created_at')
+          .eq('customer_id', uid);
+      for (final r in (ratingsRes as List<dynamic>)) {
+        final m = Map<String, dynamic>.from(r as Map);
+        final oid = m['order_id']?.toString() ?? '';
+        if (oid.isNotEmpty) {
+          CustomerServiceState.instance.orderReviews[oid] = {
+            'rating': (m['rating'] as num?)?.toInt() ?? 5,
+            'comment': (m['review'] ?? '').toString(),
+            'tags': (m['tags'] as List?)?.cast<String>() ?? const <String>[],
+            'created_at': (m['created_at'] ?? '').toString(),
+          };
+        }
+      }
+    } catch (_) {}
 
     return orders;
   }
@@ -790,7 +810,23 @@ class _MyBookingsScreenState extends State<MyBookingsScreen>
                       final curTotal = (b['total_price'] as num? ?? 0);
                       try {
                         final uid = _supabase.auth.currentUser?.id;
+                        final driverId = (b['driver_id'] ?? '').toString();
                         if (uid != null && orderId.isNotEmpty) {
+                          if (driverId.isNotEmpty) {
+                            try {
+                              await _supabase.from('order_ratings').upsert(
+                                {
+                                  'order_id': orderId,
+                                  'customer_id': uid,
+                                  'driver_id': driverId,
+                                  'rating': starRating,
+                                  'review': reviewCtrl.text.trim(),
+                                  'tags': selectedTags.toList(),
+                                },
+                                onConflict: 'order_id,customer_id',
+                              );
+                            } catch (_) {}
+                          }
                           await _supabase
                               .from('orders')
                               .update({

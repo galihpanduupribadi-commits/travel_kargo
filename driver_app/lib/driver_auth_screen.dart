@@ -4,6 +4,7 @@ import 'app_theme.dart';
 import 'auth_security.dart';
 import 'driver_home_screen.dart';
 import 'driver_onboarding_screen.dart';
+import 'supabase_config.dart';
 
 class DriverAuthScreen extends StatefulWidget {
   const DriverAuthScreen({super.key});
@@ -102,6 +103,7 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
         final res = await _supabase.auth.signUp(
           email: email,
           password: password,
+          emailRedirectTo: SupabaseConfig.redirectUrl,
           data: {
             'role': 'driver',
             'full_name': name,
@@ -319,7 +321,10 @@ class _DriverAuthScreenState extends State<DriverAuthScreen> {
                       }
                       setDialogState(() => sending = true);
                       try {
-                        await _supabase.auth.resetPasswordForEmail(email);
+                        await _supabase.auth.resetPasswordForEmail(
+                          email,
+                          redirectTo: SupabaseConfig.redirectUrl,
+                        );
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         if (!mounted) return;

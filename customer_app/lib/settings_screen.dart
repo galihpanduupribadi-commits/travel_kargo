@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_theme.dart';
 import 'corporate_b2b_screen.dart';
+import 'supabase_config.dart';
 
 class SettingsScreen extends StatefulWidget {
   final Widget loginScreen;
@@ -75,6 +76,117 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SnackBar(
           content: Text('Gagal memperbarui profil: $e'),
           backgroundColor: AppColors.danger,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _verifyPhoneOtp() async {
+    final e164 = SupabaseConfig.toE164Indonesia(_phoneCtrl.text);
+    if (e164 == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Format nomor HP tidak valid. Gunakan format Indonesia (contoh: 0812xxxxxxxx).',
+          ),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      await _supabase.auth.updateUser(UserAttributes(phone: e164));
+      if (!mounted) return;
+      setState(() => _saving = false);
+
+      final otpCtrl = TextEditingController();
+      bool verifying = false;
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Verifikasi Nomor HP (OTP)'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Kode OTP 6 digit telah dikirim via SMS/WhatsApp ke $e164.',
+                  style: const TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: otpCtrl,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: const InputDecoration(
+                    labelText: 'Kode OTP (6 digit)',
+                    prefixIcon: Icon(Icons.sms_outlined),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: verifying ? null : () => Navigator.pop(ctx),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: verifying
+                    ? null
+                    : () async {
+                        final code = otpCtrl.text.trim();
+                        if (code.length < 6) return;
+                        setDialogState(() => verifying = true);
+                        try {
+                          await _supabase.auth.verifyOTP(
+                            type: OtpType.phoneChange,
+                            phone: e164,
+                            token: code,
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          if (!mounted) return;
+                          setState(() {});
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Nomor HP $e164 berhasil diverifikasi!'),
+                              backgroundColor: AppColors.goGreenDark,
+                            ),
+                          );
+                        } catch (e) {
+                          setDialogState(() => verifying = false);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('OTP tidak valid: $e'),
+                              backgroundColor: AppColors.danger,
+                            ),
+                          );
+                        }
+                      },
+                child: Text(verifying ? 'Memverifikasi...' : 'Verifikasi'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      final lower = e.toString().toLowerCase();
+      final msg = lower.contains('provider') || lower.contains('sms')
+          ? 'Layanan Phone/SMS OTP belum diaktifkan di Supabase Dashboard (Authentication → Providers → Phone).'
+          : 'Gagal mengirim OTP HP: $e';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: AppColors.danger,
+          duration: const Duration(seconds: 6),
         ),
       );
     } finally {
@@ -227,6 +339,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   FilledButton(
                     onPressed: _saving ? null : _saveProfile,
                     child: Text(_saving ? 'Menyimpan...' : 'Simpan Perubahan'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : _verifyPhoneOtp,
+                    icon: Icon(
+                      _supabase.auth.currentUser?.phoneConfirmedAt != null
+                          ? Icons.verified_rounded
+                          : Icons.sms_outlined,
+                      size: 18,
+                    ),
+                    label: Text(
+                      _supabase.auth.currentUser?.phoneConfirmedAt != null
+                          ? 'Nomor HP Terverifikasi (${_supabase.auth.currentUser?.phone ?? ''})'
+                          : 'Verifikasi Nomor HP via OTP',
+                    ),
                   ),
                 ],
               ),

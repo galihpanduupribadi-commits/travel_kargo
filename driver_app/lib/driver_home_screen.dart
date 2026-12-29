@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 // ignore: depend_on_referenced_packages
 import 'package:url_launcher/url_launcher.dart';
 import 'app_theme.dart';
+import 'storage_helper.dart';
 import 'cargo_tender_screen.dart';
 import 'chat_notifier.dart';
 import 'driver_auth_screen.dart';
@@ -920,9 +921,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                   upsert: false,
                                 ),
                               );
-                          final stnkPhotoUrl = _supabase.storage
-                              .from('stnk_documents')
-                              .getPublicUrl(storagePath);
+                          // Simpan path privat (akses melalui Signed URL, bukan public URL)
+                          final stnkPhotoUrl = 'stnk_documents::$storagePath';
 
                           final encodedStnk = kirCtrl.text.trim().isNotEmpty
                               ? '${stnkCtrl.text.trim()} | KIR:${kirCtrl.text.trim()}'
@@ -3945,21 +3945,43 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     );
   }
 
-  void _showStnkPhotoPreview(String plateNumber, String url) {
+  void _showStnkPhotoPreview(String plateNumber, String rawPathOrUrl) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Foto STNK • $plateNumber'),
-        content: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Image.network(
-            url,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('Gagal memuat foto STNK.'),
-            ),
+        content: FutureBuilder<String?>(
+          future: resolvePrivateStorageUrl(
+            _supabase,
+            rawPathOrUrl,
+            defaultBucket: 'stnk_documents',
           ),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                height: 160,
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            final signedUrl = snapshot.data;
+            if (signedUrl == null || signedUrl.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.all(20),
+                child: Text('Gagal membuat tautan aman (Signed URL) untuk STNK.'),
+              );
+            }
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.network(
+                signedUrl,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('Gagal memuat foto STNK.'),
+                ),
+              ),
+            );
+          },
         ),
         actions: [
           TextButton(

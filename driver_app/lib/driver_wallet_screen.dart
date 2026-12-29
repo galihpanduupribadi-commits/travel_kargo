@@ -519,24 +519,63 @@ class _DriverWalletScreenState extends State<DriverWalletScreen>
         'WD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
 
     try {
-      final updated = await _supabase
-          .from('driver_wallets')
-          .update({'available_balance': newBalance})
-          .eq('driver_id', uid)
-          .select('available_balance');
+      // Utamakan transaksi penarikan atomik di server (Edge Function -> RPC)
+      bool processedOnServer = false;
+      try {
+        final fnRes = await _supabase.functions.invoke(
+          'process-withdrawal',
+          body: {
+            'amount': amount,
+            'channel': _selectedChannel,
+            'account_number': accNum,
+            'account_name': accName,
+            'fee': fee,
+            'ref_code': refCode,
+          },
+        );
+        if (fnRes.status == 200) {
+          processedOnServer = true;
+        }
+      } catch (_) {}
 
-      if ((updated as List).isEmpty) {
-        throw 'Saldo gagal diperbarui di database (periksa RLS driver_wallets).';
+      if (!processedOnServer) {
+        try {
+          await _supabase.rpc(
+            'server_request_withdrawal',
+            params: {
+              'p_amount': amount,
+              'p_channel': _selectedChannel,
+              'p_account_number': accNum,
+              'p_account_name': accName,
+              'p_fee': fee,
+              'p_ref_code': refCode,
+            },
+          );
+          processedOnServer = true;
+        } catch (_) {}
       }
 
-      try {
-        await _supabase.from('wallet_transactions').insert({
-          'amount': -amount,
-          'type': 'withdraw',
-          'description':
-              'Penarikan $_selectedChannel ($accNum a.n. $accName) • Biaya ${formatRupiah(fee)} [$refCode]',
-        });
-      } catch (_) {}
+      if (!processedOnServer) {
+        final updated = await _supabase
+            .from('driver_wallets')
+            .update({'available_balance': newBalance})
+            .eq('driver_id', uid)
+            .select('available_balance');
+
+        if ((updated as List).isEmpty) {
+          throw 'Saldo gagal diperbarui di database (periksa RLS driver_wallets).';
+        }
+
+        try {
+          await _supabase.from('wallet_transactions').insert({
+            'driver_id': uid,
+            'amount': -amount,
+            'type': 'withdraw',
+            'description':
+                'Penarikan $_selectedChannel ($accNum a.n. $accName) • Biaya ${formatRupiah(fee)} [$refCode]',
+          });
+        } catch (_) {}
+      }
 
       _localWithdrawals.insert(0, {
         'id': 'local-$refCode',

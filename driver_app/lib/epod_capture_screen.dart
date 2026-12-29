@@ -374,12 +374,13 @@ class _EpodCaptureScreenState extends State<EpodCaptureScreen> {
         'Titik ${_activeDropIndex + 1}/${_dropPoints.length}: ${_dropPoints[_activeDropIndex]}';
 
     String? firstUploadedUrl;
+    String? storedPhotoPath;
     if (!_offlineMode && _sidePhotos.isNotEmpty) {
       try {
         final uid = _supabase.auth.currentUser?.id ?? 'driver';
         final path =
             '$uid/epod_${widget.stage}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-        await _supabase.storage.from('stnk_documents').uploadBinary(
+        await _supabase.storage.from('order_proofs').uploadBinary(
               path,
               _sidePhotos.values.first,
               fileOptions: const FileOptions(
@@ -387,8 +388,10 @@ class _EpodCaptureScreenState extends State<EpodCaptureScreen> {
                 upsert: false,
               ),
             );
-        firstUploadedUrl =
-            _supabase.storage.from('stnk_documents').getPublicUrl(path);
+        storedPhotoPath = 'order_proofs::$path';
+        firstUploadedUrl = await _supabase.storage
+            .from('order_proofs')
+            .createSignedUrl(path, 86400);
       } catch (_) {}
     }
 
@@ -404,6 +407,7 @@ class _EpodCaptureScreenState extends State<EpodCaptureScreen> {
       'photo_count': _sidePhotos.length,
       'photo_name': _sidePhotoNames.values.join(', '),
       'photo_url': ?firstUploadedUrl,
+      'photo_path': ?storedPhotoPath,
       'condition': _condition,
       'surat_jalan': _suratJalanName,
       'video_proof': _shortVideoName,
@@ -420,6 +424,31 @@ class _EpodCaptureScreenState extends State<EpodCaptureScreen> {
 
     bool savedOffline = _offlineMode;
     if (!_offlineMode) {
+      try {
+        final uid = _supabase.auth.currentUser?.id;
+        if (uid != null) {
+          await _supabase.from('order_proofs').insert({
+            'order_id': _orderId,
+            'driver_id': uid,
+            'stage': widget.stage,
+            'stage_label': payload['stage_label'],
+            'drop_point': dropLabel,
+            'qr_verified': _qrVerified,
+            'qr_code': _verifiedQrCode,
+            'photo_count': _sidePhotos.length,
+            'photo_path': storedPhotoPath,
+            'condition': _condition,
+            'surat_jalan': _suratJalanName,
+            'recipient_name': _recipientCtrl.text.trim(),
+            'signed': _signatureStrokes.isNotEmpty,
+            'lat': _geotag.latitude,
+            'lng': _geotag.longitude,
+            'note': _noteCtrl.text.trim(),
+            'captured_at': nowIso,
+          });
+        }
+      } catch (_) {}
+
       try {
         final ch = _supabase.channel('order-live-track-$_orderId').subscribe();
         await Future<void>.delayed(const Duration(milliseconds: 400));

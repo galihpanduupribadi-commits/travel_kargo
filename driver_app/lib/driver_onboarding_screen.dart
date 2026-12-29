@@ -563,8 +563,8 @@ class _DriverOnboardingScreenState extends State<DriverOnboardingScreen>
                       upsert: false,
                     ),
                   );
-              stnkUrl =
-                  _supabase.storage.from('stnk_documents').getPublicUrl(path);
+              // Simpan path privat (diakses via Signed URL)
+              stnkUrl = 'stnk_documents::$path';
             } catch (_) {}
           }
 

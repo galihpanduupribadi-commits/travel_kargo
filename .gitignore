@@ -14,6 +14,9 @@ build/
 .DS_Store
 Thumbs.db
 
+# Supabase CLI temp cache
+supabase/.temp/
+
 # Backup & temporary scripts
 *.bak
 *.bak2
