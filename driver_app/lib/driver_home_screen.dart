@@ -296,70 +296,74 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     }
 
     try {
-      final walletData = await _supabase
-          .from('driver_wallets')
-          .select()
-          .eq('driver_id', userId)
-          .maybeSingle();
-
-      double unpaidCommission = 0;
-      int unpaidInvCount = 0;
-      try {
-        final invRows = await _supabase
+      final results = await Future.wait<dynamic>([
+        _supabase
+            .from('driver_wallets')
+            .select()
+            .eq('driver_id', userId)
+            .maybeSingle()
+            .catchError((_) => null),
+        _supabase
             .from('commission_invoices')
             .select('commission_amount, status')
             .eq('mitra_id', userId)
-            .inFilter('status', ['unpaid', 'overdue']);
-        for (final row in (invRows as List<dynamic>)) {
-          final m = Map<String, dynamic>.from(row as Map);
-          unpaidInvCount++;
-          unpaidCommission +=
-              ((m['commission_amount'] as num?) ?? 0).toDouble();
-        }
-      } catch (_) {}
-
-      String partnerStatus = 'pending_verification';
-      String? suspendedReason;
-      try {
-        final uRow = await _supabase
+            .inFilter('status', ['unpaid', 'overdue'])
+            .catchError((_) => <dynamic>[]),
+        _supabase
             .from('users')
             .select('partner_status, suspended_reason')
             .eq('id', userId)
-            .maybeSingle();
-        if (uRow != null) {
-          partnerStatus =
-              (uRow['partner_status'] ?? 'pending_verification').toString();
-          suspendedReason = uRow['suspended_reason']?.toString();
-        }
-      } catch (_) {}
-
-      int expiringDocs = 0;
-      try {
-        final docRows = await _supabase
+            .maybeSingle()
+            .catchError((_) => null),
+        _supabase
             .from('partner_documents')
             .select('expires_at, verification_status')
-            .eq('mitra_id', userId);
-        final limitDate = DateTime.now().add(const Duration(days: 30));
-        for (final row in (docRows as List<dynamic>)) {
-          final m = Map<String, dynamic>.from(row as Map);
-          final exp = DateTime.tryParse((m['expires_at'] ?? '').toString());
-          if (exp != null && !exp.isAfter(limitDate)) {
-            expiringDocs++;
-          }
+            .eq('mitra_id', userId)
+            .catchError((_) => <dynamic>[]),
+        _supabase
+            .from('vehicles')
+            .select()
+            .eq('driver_id', userId)
+            .order('created_at', ascending: false),
+        _supabase
+            .from('trips')
+            .select('*, vehicles(vehicle_name, plate_number, vehicle_type)')
+            .eq('driver_id', userId)
+            .order('departure_time', ascending: false),
+      ]);
+
+      final walletData = results[0] as Map<String, dynamic>?;
+      final invRows = results[1] as List<dynamic>;
+      final uRow = results[2] as Map<String, dynamic>?;
+      final docRows = results[3] as List<dynamic>;
+      final vehiclesData = results[4];
+      final tripsData = results[5];
+
+      double unpaidCommission = 0;
+      int unpaidInvCount = 0;
+      for (final row in invRows) {
+        final m = Map<String, dynamic>.from(row as Map);
+        unpaidInvCount++;
+        unpaidCommission += ((m['commission_amount'] as num?) ?? 0).toDouble();
+      }
+
+      String partnerStatus = 'pending_verification';
+      String? suspendedReason;
+      if (uRow != null) {
+        partnerStatus =
+            (uRow['partner_status'] ?? 'pending_verification').toString();
+        suspendedReason = uRow['suspended_reason']?.toString();
+      }
+
+      int expiringDocs = 0;
+      final limitDate = DateTime.now().add(const Duration(days: 30));
+      for (final row in docRows) {
+        final m = Map<String, dynamic>.from(row as Map);
+        final exp = DateTime.tryParse((m['expires_at'] ?? '').toString());
+        if (exp != null && !exp.isAfter(limitDate)) {
+          expiringDocs++;
         }
-      } catch (_) {}
-
-      final vehiclesData = await _supabase
-          .from('vehicles')
-          .select()
-          .eq('driver_id', userId)
-          .order('created_at', ascending: false);
-
-      final tripsData = await _supabase
-          .from('trips')
-          .select('*, vehicles(vehicle_name, plate_number, vehicle_type)')
-          .eq('driver_id', userId)
-          .order('departure_time', ascending: false);
+      }
 
       List<dynamic> ordersData = [];
       List<Map<String, dynamic>> allOrdersCache = [];
