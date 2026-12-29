@@ -5,10 +5,12 @@ import 'auth_screen.dart';
 import 'chat_notifier.dart';
 import 'corporate_b2b_screen.dart';
 import 'home_screen.dart';
+import 'monitoring_service.dart';
 import 'order_tracking_screen.dart';
+import 'push_notification_service.dart';
 import 'supabase_config.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Supabase.initialize(
@@ -17,7 +19,14 @@ void main() async {
   );
   ChatNotifier.instance.init();
 
-  runApp(const CustomerApp());
+  await MonitoringService.instance.runAppGuarded(
+    () async {
+      MonitoringService.instance.bindAuthListener();
+      await PushNotificationService.instance.init();
+      runApp(const CustomerApp());
+    },
+    appName: 'Laju',
+  );
 }
 
 class CustomerApp extends StatelessWidget {

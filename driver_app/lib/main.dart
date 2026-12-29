@@ -4,9 +4,11 @@ import 'app_theme.dart';
 import 'chat_notifier.dart';
 import 'driver_auth_screen.dart';
 import 'driver_home_screen.dart';
+import 'monitoring_service.dart';
+import 'push_notification_service.dart';
 import 'supabase_config.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Supabase.initialize(
@@ -15,7 +17,14 @@ void main() async {
   );
   ChatNotifier.instance.init();
 
-  runApp(const DriverApp());
+  await MonitoringService.instance.runAppGuarded(
+    () async {
+      MonitoringService.instance.bindAuthListener();
+      await PushNotificationService.instance.init();
+      runApp(const DriverApp());
+    },
+    appName: 'Laju Mitra',
+  );
 }
 
 class DriverApp extends StatelessWidget {
