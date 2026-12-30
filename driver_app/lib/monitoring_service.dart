@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Konfigurasi error & performance monitoring via Sentry (free tier).
 /// Aktif otomatis saat build/run menyertakan:
-///   --dart-define=SENTRY_DSN=https://<key>@o<org>.ingest.sentry.io/<project>
+/// `--dart-define=SENTRY_DSN=https://key@org.ingest.sentry.io/project`
 /// Jika SENTRY_DSN kosong, aplikasi tetap berjalan normal tanpa error.
 class MonitoringService {
   MonitoringService._();

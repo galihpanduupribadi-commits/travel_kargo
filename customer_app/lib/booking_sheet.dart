@@ -882,7 +882,7 @@ class _BookingSheetState extends State<BookingSheet> {
                   : 'Pesanan Baru Masuk ke Keberangkatan Anda',
               'body': tripFull
                   ? 'Kuota rute ${widget.trip['origin_city'] ?? ''} → ${widget.trip['dest_city'] ?? ''} telah penuh (${resMap['terisi'] ?? ''}/${resMap['kapasitas'] ?? ''}). Keberangkatan otomatis ditutup dan siap dijalankan.'
-                  : 'Ada pesanan baru (${_serviceLabel}) untuk rute ${widget.trip['origin_city'] ?? ''} → ${widget.trip['dest_city'] ?? ''}. Pembayaran langsung ke Anda ($_paymentMethod).',
+                  : 'Ada pesanan baru ($_serviceLabel) untuk rute ${widget.trip['origin_city'] ?? ''} → ${widget.trip['dest_city'] ?? ''}. Pembayaran langsung ke Anda ($_paymentMethod).',
               'data': {
                 'type': tripFull ? 'trip_quota_full' : 'new_partner_order',
                 'trip_id': (widget.trip['id'] ?? '').toString(),
